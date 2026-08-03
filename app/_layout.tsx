@@ -1,12 +1,13 @@
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
 import { Stack, useRouter } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
-import * as SplashScreen from 'expo-splash-screen';
 import 'react-native-reanimated';
-import { useColorScheme } from '@/hooks/use-color-scheme';
+import LoadingScreen from '../components/LoadingScreen'; // Make sure this path points to your component
 
-// Prevent the splash screen from auto-hiding until we are ready
+// Prevent the splash screen from auto-hiding until we clear it
 SplashScreen.preventAutoHideAsync();
 
 export const unstable_settings = {
@@ -16,33 +17,62 @@ export const unstable_settings = {
 export default function RootLayout() {
   const colorScheme = useColorScheme();
   const router = useRouter();
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const isLoggedIn = false;
+  
+  // New states to manage Oinky's custom loading lifecycle
+  const [isNativeReady, setIsNativeReady] = useState(false);
+  const [isCustomLoading, setIsCustomLoading] = useState(true);
+  const [hasNavigated, setHasNavigated] = useState(false);
 
   useEffect(() => {
-    const checkAuth = async () => {
-      // 1. Simulate a delay for initialization
-      await new Promise(resolve => setTimeout(resolve, 2000));
-      
-      // 2. Hide the splash screen
+    const initApp = async () => {
+      // 1. Hide the native white/blank splash screen instantly so Oinky can show up
       await SplashScreen.hideAsync();
-      
-      // 3. Redirect based on login status
+      setIsNativeReady(true);
+    };
+
+    initApp();
+  }, []);
+
+  const handleLoadingComplete = () => {
+    setIsCustomLoading(false);
+  };
+
+  useEffect(() => {
+    if (!isCustomLoading && !hasNavigated) {
+      setHasNavigated(true);
+
       if (!isLoggedIn) {
-        // FIXED: Removed the trailing slash to match valid route types
-        router.replace('/(auth)'); 
+        router.replace('/(auth)');
       } else {
         router.replace('/(tabs)/dashboard');
       }
-    };
+    }
+  }, [isCustomLoading, hasNavigated, isLoggedIn, router]);
 
-    checkAuth();
-  }, [isLoggedIn]);
+  // 1. Block rendering until the native splash is hidden to prevent flickering
+  if (!isNativeReady) {
+    return null; 
+  }
 
+  // 2. Render Oinky's loading screen until the timer finishes
+  if (isCustomLoading) {
+    return <LoadingScreen onLayoutComplete={handleLoadingComplete} />;
+  }
+
+  // 3. Render your actual app navigation tree with Swipe Gestures enabled
   return (
     <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <Stack screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="(auth)" options={{ animation: 'fade' }} />
-        <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          gestureEnabled: true,          // Enables swipe-to-go-back gesture
+          gestureDirection: 'horizontal', // Left-to-right edge swipe
+          animation: 'slide_from_right',  // Smooth sliding transition for iOS & Android
+        }}
+      >
+        <Stack.Screen name="(auth)" />
+        <Stack.Screen name="(tabs)" />
         <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
       </Stack>
       <StatusBar style="auto" />

@@ -2,32 +2,39 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import {
-    Alert,
-    Image,
-    KeyboardAvoidingView,
-    Platform,
-    StatusBar,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  SafeAreaView,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
 
 import { useTheme } from '../../context/ThemeContext';
 
 export default function RecoveryEmailScreen() {
   const router = useRouter();
-  const { theme } = useTheme();
+  const { isDarkModeEnabled, theme } = useTheme();
 
   // State 1: Email Entry | State 2: OTP Verification
-  const [step, setStep] = useState(1); 
+  const [step, setStep] = useState(1);
   const [email, setEmail] = useState('');
   const [code, setCode] = useState(['', '', '', '', '', '']);
 
+  // Explicitly navigate directly to the profile screen
+  const handleGoBack = () => {
+    // If your route is named /Account, replace this with: router.replace('/Account')
+    router.replace('/(tabs)/profile');
+  };
+
   const handleEmailSubmit = () => {
     if (!email.includes('@')) {
-      Alert.alert("Error", "Please enter a valid email.");
+      Alert.alert('Error', 'Please enter a valid email.');
       return;
     }
     setStep(2);
@@ -36,204 +43,329 @@ export default function RecoveryEmailScreen() {
   const handleVerifyCode = () => {
     const fullCode = code.join('');
     if (fullCode.length < 6) {
-      Alert.alert("Error", "Please enter the 6-digit code.");
+      Alert.alert('Error', 'Please enter the 6-digit code.');
       return;
     }
-    Alert.alert("Success", "Recovery email verified!");
-    router.back();
+    Alert.alert('Success', 'Recovery email verified!');
+    handleGoBack();
   };
 
+  // Dynamic Theme Styling
+  const textColor = theme.text || (isDarkModeEnabled ? '#FFFFFF' : '#1C1C1E');
+  const cardBgColor = isDarkModeEnabled ? '#1E1E1E' : '#FFFFFF';
+  const inputBgColor = isDarkModeEnabled ? '#2C2C2E' : '#F9F5F6';
+  const infoBgColor = isDarkModeEnabled ? '#2C2527' : '#FAF0F2';
+  const subtitleColor = isDarkModeEnabled ? '#A09095' : '#8A7B80';
+  const backBtnBg = isDarkModeEnabled ? '#2C2C2E' : '#FFFFFF';
+  const primaryBtnBg = isDarkModeEnabled ? '#FFFFFF' : '#1C1C1E';
+  const primaryBtnTextColor = isDarkModeEnabled ? '#1C1C1E' : '#FFFFFF';
+
   return (
-    <KeyboardAvoidingView 
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'} 
-      style={[styles.container, { backgroundColor: theme.background }]}
+    <SafeAreaView
+      style={[
+        styles.container,
+        { backgroundColor: theme.background || (isDarkModeEnabled ? '#121212' : '#FAF2F3') },
+      ]}
     >
-      <StatusBar barStyle="dark-content" />
-      
-      {/* Top Header Row for the Back Button */}
-      <View style={styles.header}>
-        <TouchableOpacity 
-          onPress={() => router.replace('/(tabs)/profile')} 
-          style={[styles.backButton, { backgroundColor: theme.itemBg }]}
+      <StatusBar
+        barStyle={isDarkModeEnabled ? 'light-content' : 'dark-content'}
+        backgroundColor="transparent"
+        translucent={true}
+      />
+
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={styles.keyboardView}
+      >
+        {/* Header */}
+        <View style={styles.header}>
+          <TouchableOpacity
+            onPress={handleGoBack}
+            style={[styles.backButton, { backgroundColor: backBtnBg }]}
+            activeOpacity={0.8}
+          >
+            <Ionicons name="chevron-back" size={22} color={textColor} />
+          </TouchableOpacity>
+          <Text style={[styles.headerTitle, { color: textColor }]}>Recovery Email</Text>
+          <View style={styles.headerRightSpacer} />
+        </View>
+
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.scrollContent}
+          bounces={false}
         >
-          <Ionicons name="chevron-back" size={24} color="#000" />
-        </TouchableOpacity>
-      </View>
+          {step === 1 ? (
+            /* --- STEP 1: ADD / UPDATE RECOVERY EMAIL --- */
+            <View style={styles.content}>
+              <View style={styles.mainGroup}>
+                {/* Top Mail Badge */}
+                <View style={[styles.badgeCircle, { backgroundColor: backBtnBg }]}>
+                  <Ionicons name="mail-outline" size={22} color={textColor} />
+                </View>
 
-      {step === 1 ? (
-        /* --- SCREEN 1: ADD RECOVERY EMAIL --- */
-        <View style={[styles.content, { backgroundColor: theme.background }]}>
-          {/* Using the Pig Logo consistent with JGM-Sense branding */}
-          <Image 
-            source={require('./Mail.png')} 
-            style={styles.illustration}
-            resizeMode="contain"
-          />
-          
-          <Text style={[styles.title, { color: theme.headerText}]}>Add Recovery Email</Text>
-          <Text style={styles.description}>
-            Need to add recovery email? You can do it here.
-          </Text>
-          
-          <View style={[styles.inputWrapper, { backgroundColor: theme.itemBg }]}>
-            <TextInput
-              placeholder="Email"
-              placeholderTextColor="#999"
-              style={styles.textInput}
-              value={email}
-              onChangeText={setEmail}
-              keyboardType="email-address"
-              autoCapitalize="none"
-            />
-          </View>
+                <Text style={[styles.descriptionText, { color: subtitleColor }]}>
+                  Add or update the email used to recover your account.
+                </Text>
 
-          <TouchableOpacity style={[styles.mainButton, { backgroundColor: theme.itemBg }]} onPress={handleEmailSubmit}>
-            <Text style={[styles.buttonText, { color: theme.text }]}>CONFIRM CHANGE</Text>
-          </TouchableOpacity>
-        </View>
-      ) : (
-        /* --- SCREEN 2: VERIFICATION --- */
-        <View style={[styles.content, { backgroundColor: theme.background }]}>
-          <Image 
-            source={require('./Mail.png')} 
-            style={styles.illustration}
-            resizeMode="contain"
-          />
-          <Text style={[styles.title, { color: theme.headerText }]}>Verification</Text>
-          <Text style={styles.description}>
-            Please enter the code we sent to{"\n"}
-            <Text style={{ fontWeight: 'bold' }}>{email}</Text>
-          </Text>
-          
-          <View style={styles.otpRow}>
-            {code.map((digit, index) => (
-              <TextInput
-                key={index}
-                style={styles.otpInput}
-                maxLength={1}
-                keyboardType="number-pad"
-                onChangeText={(val) => {
-                  let newCode = [...code];
-                  newCode[index] = val;
-                  setCode(newCode);
-                }}
-              />
-            ))}
-          </View>
+                {/* Card Wrapper */}
+                <View style={[styles.card, { backgroundColor: cardBgColor }]}>
+                  <Text style={[styles.inputLabel, { color: subtitleColor }]}>
+                    RECOVERY EMAIL ADDRESS
+                  </Text>
 
-          <TouchableOpacity onPress={() => Alert.alert("Resent", "New code sent.")}>
-            <Text style={styles.resendText}>I didn't receive a code</Text>
-          </TouchableOpacity>
+                  <View style={[styles.inputBox, { backgroundColor: inputBgColor }]}>
+                    <TextInput
+                      placeholder="you@example.com"
+                      placeholderTextColor={isDarkModeEnabled ? '#777' : '#B0A2A6'}
+                      style={[styles.textInput, { color: textColor }]}
+                      value={email}
+                      onChangeText={setEmail}
+                      keyboardType="email-address"
+                      autoCapitalize="none"
+                    />
+                  </View>
 
-          <TouchableOpacity style={[styles.mainButton, { backgroundColor: theme.itemBg }]} onPress={handleVerifyCode}>
-            <Text style={[styles.buttonText, { color: theme.text }]}>ENTER CODE</Text>
-          </TouchableOpacity>
-        </View>
-      )}
-    </KeyboardAvoidingView>
+                  {/* Information Callout */}
+                  <View style={[styles.infoBox, { backgroundColor: infoBgColor }]}>
+                    <Ionicons
+                      name="alert-circle-outline"
+                      size={18}
+                      color={subtitleColor}
+                      style={styles.infoIcon}
+                    />
+                    <Text style={[styles.infoText, { color: subtitleColor }]}>
+                      This email will be used to recover your account if you forget your password.
+                    </Text>
+                  </View>
+                </View>
+              </View>
+
+              {/* Bottom Button */}
+              <TouchableOpacity
+                style={[styles.primaryButton, { backgroundColor: primaryBtnBg }]}
+                onPress={handleEmailSubmit}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.primaryButtonText, { color: primaryBtnTextColor }]}>
+                  Save Recovery Email
+                </Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            /* --- STEP 2: CODE VERIFICATION --- */
+            <View style={styles.content}>
+              <View style={styles.mainGroup}>
+                <View style={[styles.badgeCircle, { backgroundColor: backBtnBg }]}>
+                  <Ionicons name="key-outline" size={22} color={textColor} />
+                </View>
+
+                <Text style={[styles.descriptionText, { color: subtitleColor }]}>
+                  Please enter the code we sent to {'\n'}
+                  <Text style={{ fontWeight: 'bold', color: textColor }}>{email}</Text>
+                </Text>
+
+                <View style={[styles.card, { backgroundColor: cardBgColor }]}>
+                  <View style={styles.otpRow}>
+                    {code.map((digit, index) => (
+                      <TextInput
+                        key={index}
+                        style={[
+                          styles.otpInput,
+                          {
+                            backgroundColor: inputBgColor,
+                            color: textColor,
+                          },
+                        ]}
+                        maxLength={1}
+                        keyboardType="number-pad"
+                        onChangeText={(val) => {
+                          let newCode = [...code];
+                          newCode[index] = val;
+                          setCode(newCode);
+                        }}
+                      />
+                    ))}
+                  </View>
+
+                  <TouchableOpacity
+                    onPress={() => Alert.alert('Resent', 'New verification code sent.')}
+                    style={styles.resendTouch}
+                  >
+                    <Text style={[styles.resendText, { color: subtitleColor }]}>
+                      I didn't receive a code
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              <TouchableOpacity
+                style={[styles.primaryButton, { backgroundColor: primaryBtnBg }]}
+                onPress={handleVerifyCode}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.primaryButtonText, { color: primaryBtnTextColor }]}>
+                  Confirm Code
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  // Matches the full-screen light pink background from your screenshot
-  container: { 
-    flex: 1, 
-    backgroundColor: '#FDE9EF', 
-    paddingHorizontal: 25 
+  container: {
+    flex: 1,
+    paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0,
+  },
+  keyboardView: {
+    flex: 1,
   },
   header: {
-    paddingTop: 50,
-    paddingBottom: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 15,
   },
   backButton: {
-    width: 45,
-    height: 45,
-    backgroundColor: '#C4A4A4', // Matching the muted brown circle back button
-    borderRadius: 22.5,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     justifyContent: 'center',
     alignItems: 'center',
-  },
-  content: { 
-    flex: 1, 
-    alignItems: 'center', 
-    paddingTop: 20 
-  },
-  illustration: { 
-    width: 250, 
-    height: 250, 
-    marginBottom: 25 
-  }, 
-  title: { 
-    fontSize: 32, 
-    fontWeight: 'bold', 
-    color: '#000', 
-    marginBottom: 2 
-  },
-  description: { 
-    textAlign: 'center', 
-    color: '#555', 
-    marginVertical: 20, 
-    paddingHorizontal: 20, 
-    fontSize: 14, 
-    fontWeight: '500'
-  },
-  // White input box with rounded corners as seen in the image
-  inputWrapper: { 
-    width: '100%', 
-    backgroundColor: '#FFF', 
-    borderRadius: 15, 
-    height: 55, 
-    justifyContent: 'center', 
-    paddingHorizontal: 20,
-    marginBottom: 50,
-    // Soft shadow to match the floating input look
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.05,
-    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 2 },
+    shadowRadius: 6,
     elevation: 2,
   },
-  textInput: { 
-    fontSize: 18,
-    color: '#000'
+  headerTitle: {
+    fontFamily: 'SF-Pro-Bold',
+    fontSize: 20,
+    letterSpacing: -0.3,
   },
-  otpRow: { 
-    flexDirection: 'row', 
-    justifyContent: 'space-between', 
-    width: '100%', 
-    marginBottom: 30 
+  headerRightSpacer: {
+    width: 42,
   },
-  otpInput: { 
-    width: 48, 
-    height: 60, 
-    backgroundColor: '#FFF', 
-    borderRadius: 15, 
-    textAlign: 'center', 
-    fontSize: 22, 
-    fontWeight: 'bold',
-    elevation: 2
+  scrollContent: {
+    flexGrow: 1,
+    paddingBottom: 90,
   },
-  resendText: { 
-    color: '#666', 
-    fontSize: 15, 
-    marginBottom: 40,
-    textDecorationLine: 'underline'
+  content: {
+    flex: 1,
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
   },
-  // The large, wide button from the bottom of your screenshot
-  mainButton: { 
-    backgroundColor: '#B68A8A', 
-    width: '100%', 
-    height: 60, 
-    borderRadius: 30, 
-    justifyContent: 'center', 
-    alignItems: 'center', 
-    marginTop: 20
+  mainGroup: {
+    alignItems: 'center',
+    paddingTop: 15,
   },
-  buttonText: { 
-    color: '#FFF', 
-    fontWeight: 'bold', 
+  badgeCircle: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 20,
+    shadowColor: '#000',
+    shadowOpacity: 0.05,
+    shadowOffset: { width: 0, height: 2 },
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  descriptionText: {
+    fontFamily: 'SF-Pro-Regular',
+    fontSize: 14,
+    textAlign: 'center',
+    paddingHorizontal: 30,
+    lineHeight: 20,
+    marginBottom: 28,
+  },
+  card: {
+    width: '100%',
+    borderRadius: 24,
+    padding: 20,
+    shadowColor: '#000',
+    shadowOpacity: 0.04,
+    shadowOffset: { width: 0, height: 4 },
+    shadowRadius: 12,
+    elevation: 2,
+  },
+  inputLabel: {
+    fontFamily: 'SF-Pro-Bold',
+    fontSize: 11,
+    letterSpacing: 0.8,
+    marginBottom: 10,
+  },
+  inputBox: {
+    borderRadius: 16,
+    height: 52,
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+    marginBottom: 14,
+  },
+  textInput: {
+    fontFamily: 'SF-Pro-Regular',
+    fontSize: 15,
+  },
+  infoBox: {
+    flexDirection: 'row',
+    borderRadius: 16,
+    padding: 14,
+    alignItems: 'flex-start',
+  },
+  infoIcon: {
+    marginRight: 10,
+    marginTop: 1,
+  },
+  infoText: {
+    flex: 1,
+    fontFamily: 'SF-Pro-Regular',
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  otpRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginVertical: 10,
+  },
+  otpInput: {
+    width: 44,
+    height: 54,
+    borderRadius: 14,
+    textAlign: 'center',
+    fontFamily: 'SF-Pro-Bold',
+    fontSize: 20,
+  },
+  resendTouch: {
+    alignSelf: 'center',
+    marginTop: 15,
+  },
+  resendText: {
+    fontFamily: 'SF-Pro-Regular',
+    fontSize: 13,
+    textDecorationLine: 'underline',
+  },
+  primaryButton: {
+    width: '100%',
+    height: 56,
+    borderRadius: 28,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 30,
+    shadowColor: '#000',
+    shadowOpacity: 0.1,
+    shadowOffset: { width: 0, height: 4 },
+    shadowRadius: 10,
+    elevation: 3,
+  },
+  primaryButtonText: {
+    fontFamily: 'SF-Pro-Bold',
     fontSize: 16,
-    letterSpacing: 1
   },
 });
-

@@ -1,9 +1,20 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import React, { useState } from 'react';
 import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  onSnapshot,
+  updateDoc,
+} from 'firebase/firestore';
+import React, { useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
   Image,
+  Keyboard,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   ScrollView,
   StatusBar,
@@ -11,299 +22,1237 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
-  View
+  TouchableWithoutFeedback,
+  View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTheme } from '../../context/ThemeContext';
+import { db } from "../../firebaseConfig";
 
-interface PigRecord {
-  id: number;
+export type PregnancyStatus = 'Confirmed' | 'Pending' | 'Failed' | 'High Risk';
+
+export interface GestationRecord {
+  id?: string;
   name: string;
-  insDate: string;
-  status: string;
-  moveDate: string;
-  farrowDate: string;
+  pregnancyStatus: PregnancyStatus;
+  inseminationDate: string; // "YYYY-MM-DD"
+  movementDate: string; // "YYYY-MM-DD"
+  estimatedFarrowDate: string; // "YYYY-MM-DD"
+  overdueDays?: number;
 }
+
+const calculateFarrowDate = (inseminationDateStr: string): string => {
+  const date = new Date(inseminationDateStr);
+  if (isNaN(date.getTime())) return '';
+  date.setDate(date.getDate() + 114);
+  return date.toISOString().split('T')[0];
+};
+
+const calculateMoveDate = (inseminationDateStr: string): string => {
+  const date = new Date(inseminationDateStr);
+  if (isNaN(date.getTime())) return '';
+  date.setDate(date.getDate() + 107);
+  return date.toISOString().split('T')[0];
+};
+
+const formatDateForDisplay = (dateString: string) => {
+  if (!dateString) return '';
+  const date = new Date(dateString);
+  if (isNaN(date.getTime())) return dateString;
+  return date.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+};
 
 export default function GestationManagement() {
-  const router = useRouter();
-  const [viewMode, setViewMode] = useState<'list' | 'input'>('list');
-  const [expandedPig, setExpandedPig] = useState<number | null>(null);
+  const { theme } = useTheme();
+  const insets = useSafeAreaInsets();
 
-  // 1. INITIALIZE STATE WITH YOUR DATA
-  const [pigRecords, setPigRecords] = useState<PigRecord[]>([
-    { id: 1, name: "Pig 1", insDate: "01/10/26", status: "Confirmed", moveDate: "05/01/26", farrowDate: "05/08/26" },
-    { id: 2, name: "Pig 2", insDate: "02/15/26", status: "Confirmed", moveDate: "06/07/26", farrowDate: "06/14/26" },
-    { id: 3, name: "Pig 3", insDate: "03/01/26", status: "Pending", moveDate: "06/21/26", farrowDate: "06/28/26" },
-    { id: 4, name: "Pig 4", insDate: "04/24/26", status: "Confirmed", moveDate: "08/13/26", farrowDate: "08/20/26" },
-  ]);
+  const [pigRecords, setPigRecords] = useState<GestationRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [expandedPig, setExpandedPig] = useState<string | null>(null);
+  const [editingPigId, setEditingPigId] = useState<string | null>(null);
+  const [showAlertBanner, setShowAlertBanner] = useState(true);
+  const [modalVisible, setModalVisible] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // 2. STATE FOR INPUT FIELDS
+  // Form edit states
+  const [editName, setEditName] = useState('');
+  const [editInsDate, setEditInsDate] = useState('');
+  const [editMoveDate, setEditMoveDate] = useState('');
+  const [editFarrowDate, setEditFarrowDate] = useState('');
+  const [editStatus, setEditStatus] = useState<PregnancyStatus>('Pending');
+
+  // Modal new record state
   const [newName, setNewName] = useState('');
   const [newInsDate, setNewInsDate] = useState('');
+  const [newMoveDate, setNewMoveDate] = useState('');
 
-  // 3. FUNCTION TO HANDLE SAVE
-  const handleSave = () => {
-    if (newName.trim() === '' || newInsDate.trim() === '') return;
+  useEffect(() => {
+    const recordsRef = collection(db, 'Gestation_Records');
+    const unsubscribe = onSnapshot(
+      recordsRef,
+      (snapshot) => {
+        const records: GestationRecord[] = snapshot.docs.map((docSnap) => {
+          const data = docSnap.data() as Omit<GestationRecord, 'id'>;
+          return {
+            id: docSnap.id,
+            ...data,
+          };
+        });
+        setPigRecords(records);
+        setLoading(false);
+      },
+      (error) => {
+        console.error('Firestore subscription error:', error);
+        setLoading(false);
+      }
+    );
 
-    const newRecord: PigRecord = {
-      id: Date.now(), // Unique ID
-      name: newName,
-      insDate: newInsDate,
-      status: "Pending", // Default status
-      moveDate: "TBD",   // Placeholder
-      farrowDate: "TBD"  // Placeholder
-    };
+    return () => unsubscribe();
+  }, []);
 
-    setPigRecords([...pigRecords, newRecord]); // Add to list
-    setNewName(''); // Clear inputs
-    setNewInsDate('');
-    setViewMode('list'); // Go back to list
+  const showNotification = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 3000);
   };
 
+  const startEditing = (pig: GestationRecord) => {
+    if (!pig.id) return;
+    setEditingPigId(pig.id);
+    setEditName(pig.name);
+    setEditInsDate(pig.inseminationDate);
+    setEditMoveDate(pig.movementDate);
+    setEditFarrowDate(pig.estimatedFarrowDate);
+    setEditStatus(pig.pregnancyStatus);
+  };
+
+  const handleSaveEdit = async (id: string) => {
+    try {
+      const pigRef = doc(db, 'Gestation_Records', id);
+      await updateDoc(pigRef, {
+        name: editName,
+        inseminationDate: editInsDate,
+        movementDate: editMoveDate,
+        estimatedFarrowDate: editFarrowDate || calculateFarrowDate(editInsDate),
+        pregnancyStatus: editStatus,
+      });
+
+      setEditingPigId(null);
+      showNotification('Pig record updated 🐷');
+    } catch (error) {
+      console.error('Error updating document: ', error);
+      showNotification('Failed to update record');
+    }
+  };
+
+  const handleQuickStatusUpdate = async (id: string, newStatus: PregnancyStatus) => {
+    try {
+      const pigRef = doc(db, 'Gestation_Records', id);
+      await updateDoc(pigRef, { pregnancyStatus: newStatus });
+      showNotification(
+        newStatus === 'Confirmed'
+          ? 'Pig confirmed pregnant 🐷'
+          : `Status updated: ${newStatus}`
+      );
+    } catch (error) {
+      console.error('Error updating status: ', error);
+    }
+  };
+
+  const confirmDeleteRecord = (id: string) => {
+    Alert.alert(
+      'Delete Record',
+      'Are you sure you want to delete this gestation record?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => handleDeleteRecord(id),
+        },
+      ]
+    );
+  };
+
+  const handleDeleteRecord = async (id: string) => {
+    try {
+      await deleteDoc(doc(db, 'Gestation_Records', id));
+      if (expandedPig === id) setExpandedPig(null);
+      showNotification('Record deleted');
+    } catch (error) {
+      console.error('Error deleting document: ', error);
+    }
+  };
+
+  const handleAddNewRecord = async () => {
+    if (!newName.trim() || !newInsDate.trim()) return;
+
+    const estimatedFarrowDate = calculateFarrowDate(newInsDate);
+    const movementDate = newMoveDate || calculateMoveDate(newInsDate);
+
+    try {
+      await addDoc(collection(db, 'Gestation_Records'), {
+        name: newName,
+        pregnancyStatus: 'Pending',
+        inseminationDate: newInsDate,
+        movementDate: movementDate,
+        estimatedFarrowDate: estimatedFarrowDate,
+      });
+
+      setNewName('');
+      setNewInsDate('');
+      setNewMoveDate('');
+      setModalVisible(false);
+      showNotification('Sow record saved 🐷');
+    } catch (error) {
+      console.error('Error adding document: ', error);
+      showNotification('Error saving sow record');
+    }
+  };
+
+  const overduePigs = pigRecords.filter(
+    (p) => p.overdueDays && p.pregnancyStatus === 'Pending'
+  );
+
   return (
-    <KeyboardAvoidingView
-      style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    <View
+      style={[
+        styles.container,
+        { backgroundColor: theme.isDark ? '#1C1A1D' : '#FFF6F6' },
+      ]}
     >
-      <StatusBar barStyle="dark-content" />
+      <StatusBar barStyle={theme.isDark ? 'light-content' : 'dark-content'} />
 
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>Sow Gestation{"\n"}Management</Text>
-      </View>
-
-      <ScrollView 
-        contentContainerStyle={styles.scrollContent} 
-        showsVerticalScrollIndicator={false}
-      >
-        <Image
-          source={require('./Pig.png')} 
-          style={styles.mainIllustration}
-          resizeMode="contain"
-        />
-
-        {viewMode === 'input' ? (
-          <View style={styles.formContainer}>
-            <View style={styles.formHeader}>
-              <Text style={styles.formHeaderText}>Add New Record</Text>
-            </View>
-            <View style={styles.inputBody}>
-              <TextInput 
-                placeholder="Name" 
-                style={styles.input} 
-                placeholderTextColor="#999" 
-                value={newName}
-                onChangeText={setNewName}
-              />
-              <TextInput 
-                placeholder="Insemination Date (MM/DD/YY)" 
-                style={styles.input} 
-                placeholderTextColor="#999" 
-                value={newInsDate}
-                onChangeText={setNewInsDate}
-              />
-              
-              <View style={styles.formActions}>
-                <TouchableOpacity style={styles.saveButtonInner} onPress={handleSave}>
-                  <Text style={styles.saveButtonText}>Save</Text>
-                </TouchableOpacity>
-                
-                <TouchableOpacity style={styles.cancelButton} onPress={() => setViewMode('list')}>
-                  <Text style={styles.cancelButtonText}>Cancel</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          </View>
-        ) : (
-          <View style={styles.listContainer}>
-            {pigRecords.map((pig) => (
-              <View key={pig.id} style={styles.accordionItem}>
-                <TouchableOpacity
-                  style={styles.accordionHeader}
-                  onPress={() => setExpandedPig(expandedPig === pig.id ? null : pig.id)}
-                >
-                  <Text style={styles.accordionTitle}>{pig.name}</Text>
-                  <Ionicons
-                    name={expandedPig === pig.id ? "chevron-up" : "chevron-down"}
-                    size={24}
-                    color="#FFF"
-                  />
-                </TouchableOpacity>
-
-                {expandedPig === pig.id && (
-                  <View style={styles.accordionBody}>
-                    <View style={styles.dataRow}>
-                      <Text style={styles.label}>Name:</Text>
-                      <Text style={styles.value}>{pig.name}</Text>
-                    </View>
-                    <View style={styles.dataRow}>
-                      <Text style={styles.label}>Insemination Date:</Text>
-                      <Text style={styles.valueHighlight}>{pig.insDate}</Text>
-                    </View>
-                    <View style={styles.dataRow}>
-                      <Text style={styles.label}>Pregnancy Status:</Text>
-                      <Text style={styles.valueHighlight}>{pig.status}</Text>
-                    </View>
-                    <View style={styles.dataRow}>
-                      <Text style={styles.label}>Movement Date:</Text>
-                      <Text style={styles.valueHighlight}>{pig.moveDate}</Text>
-                    </View>
-                    <View style={styles.dataRow}>
-                      <Text style={styles.label}>Farrowing Date:</Text>
-                      <Text style={styles.valueFarrowing}>{pig.farrowDate}</Text>
-                    </View>
-                  </View>
-                )}
-              </View>
-            ))}
-
-            <TouchableOpacity
-              style={styles.addRecordBtn}
-              onPress={() => setViewMode('input')}
+      <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
+        <ScrollView
+          contentContainerStyle={[
+            styles.scrollContent,
+            {
+              paddingTop: Math.max(insets.top + 10, 20),
+              paddingBottom: insets.bottom + 100, // Safe padding below list so Floating Button does not overlap content
+            },
+          ]}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          {/* Header Title */}
+          <View style={styles.header}>
+            <Text
+              style={[
+                styles.headerTitle,
+                { color: theme.isDark ? '#FFF' : '#2D1F21' },
+              ]}
             >
-              <Text style={styles.buttonText}>Add New Record</Text>
-            </TouchableOpacity>
+              Sow Gestation{'\n'}Management
+            </Text>
+            <Text
+              style={[
+                styles.headerSubtitle,
+                { color: theme.isDark ? '#AAA' : '#8E7C80' },
+              ]}
+            >
+              Track sow pregnancy records and expected farrowing dates.
+            </Text>
           </View>
-        )}
-      </ScrollView>
-    </KeyboardAvoidingView>
+
+          {/* Decorative Illustration */}
+          <Image
+            source={require('./Pictures/Pig.png')}
+            style={styles.mainIllustration}
+            resizeMode="contain"
+          />
+
+          {/* Overdue Attention Banner */}
+          {showAlertBanner && overduePigs.length > 0 && (
+            <View style={styles.alertCard}>
+              <View style={styles.alertHeaderRow}>
+                <View style={styles.bellIconBox}>
+                  <Ionicons
+                    name="notifications-outline"
+                    size={18}
+                    color="#D97706"
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.alertTitle}>
+                    {overduePigs.length} pregnancy checks need attention
+                  </Text>
+                  <Text style={styles.alertSubtitle}>
+                    {overduePigs.length} are overdue. Reminders triggered 24–30
+                    days post-insemination.
+                  </Text>
+                </View>
+                <TouchableOpacity onPress={() => setShowAlertBanner(false)}>
+                  <Ionicons name="close" size={18} color="#A08C90" />
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.alertChipsRow}>
+                {overduePigs.map((p) => (
+                  <View key={p.id} style={styles.alertTag}>
+                    <Text style={styles.alertTagText}>
+                      {p.name} · {p.overdueDays}d overdue
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+          )}
+
+          {/* Loading Indicator */}
+          {loading ? (
+            <ActivityIndicator
+              size="large"
+              color="#C27581"
+              style={{ marginTop: 40 }}
+            />
+          ) : (
+            /* Cards List */
+            <View style={styles.listContainer}>
+              {pigRecords.map((pig) => {
+                if (!pig.id) return null;
+                const isExpanded = expandedPig === pig.id;
+                const isEditing = editingPigId === pig.id;
+                const isConfirmed = pig.pregnancyStatus === 'Confirmed';
+                const isPending = pig.pregnancyStatus === 'Pending';
+
+                return (
+                  <View
+                    key={pig.id}
+                    style={[
+                      styles.card,
+                      {
+                        backgroundColor: theme.isDark ? '#2A2528' : '#FFFFFF',
+                      },
+                      isExpanded && styles.cardExpanded,
+                    ]}
+                  >
+                    {/* Card Header */}
+                    <TouchableOpacity
+                      activeOpacity={0.7}
+                      style={styles.cardHeader}
+                      onPress={() => {
+                        setExpandedPig(isExpanded ? null : pig.id!);
+                        if (isEditing) setEditingPigId(null);
+                      }}
+                    >
+                      <View style={styles.cardHeaderLeft}>
+                        <View style={styles.avatarContainer}>
+                          <Text style={styles.avatarIcon}>🐷</Text>
+                        </View>
+                        <View style={styles.pigInfoContainer}>
+                          <Text
+                            style={[
+                              styles.pigName,
+                              { color: theme.isDark ? '#FFF' : '#2D1F21' },
+                            ]}
+                          >
+                            {pig.name}
+                          </Text>
+
+                          <View style={styles.badgeRow}>
+                            <View
+                              style={[
+                                styles.badge,
+                                {
+                                  backgroundColor: isConfirmed
+                                    ? '#E6F7ED'
+                                    : '#FFF3E0',
+                                },
+                              ]}
+                            >
+                              <View
+                                style={[
+                                  styles.badgeDot,
+                                  {
+                                    backgroundColor: isConfirmed
+                                      ? '#2E7D32'
+                                      : '#E65100',
+                                  },
+                                ]}
+                              />
+                              <Text
+                                style={[
+                                  styles.badgeText,
+                                  {
+                                    color: isConfirmed ? '#2E7D32' : '#E65100',
+                                  },
+                                ]}
+                                numberOfLines={1}
+                              >
+                                {pig.pregnancyStatus}
+                              </Text>
+                            </View>
+
+                            {pig.overdueDays && isPending && (
+                              <View style={styles.overdueBadge}>
+                                <Text style={styles.overdueBadgeText}>
+                                  Overdue {pig.overdueDays}d
+                                </Text>
+                              </View>
+                            )}
+                          </View>
+                        </View>
+                      </View>
+
+                      <View style={styles.cardHeaderRight}>
+                        <Text style={styles.farrowingLabel}>
+                          {isPending ? 'PREGNANCY CHECK' : 'FARROWING'}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.farrowingDate,
+                            { color: theme.isDark ? '#FFF' : '#2D1F21' },
+                          ]}
+                        >
+                          {formatDateForDisplay(pig.estimatedFarrowDate)}
+                        </Text>
+                        <Ionicons
+                          name={isExpanded ? 'chevron-up' : 'chevron-down'}
+                          size={18}
+                          color="#8E7C80"
+                          style={{ alignSelf: 'flex-end', marginTop: 2 }}
+                        />
+                      </View>
+                    </TouchableOpacity>
+
+                    {/* Card Body */}
+                    {isExpanded && (
+                      <View style={styles.cardBody}>
+                        <View
+                          style={[
+                            styles.divider,
+                            {
+                              backgroundColor: theme.isDark
+                                ? '#3D3538'
+                                : '#F0E6E6',
+                            },
+                          ]}
+                        />
+
+                        <View style={styles.bodyTitleRow}>
+                          <Text style={styles.sectionHeaderTitle}>
+                            PIG INFORMATION
+                          </Text>
+                          {!isEditing && (
+                            <View style={styles.actionIconRow}>
+                              <TouchableOpacity
+                                style={styles.iconCircleBtn}
+                                onPress={() => startEditing(pig)}
+                              >
+                                <Ionicons
+                                  name="pencil-outline"
+                                  size={15}
+                                  color="#A05C68"
+                                />
+                              </TouchableOpacity>
+                              <TouchableOpacity
+                                style={styles.iconCircleBtn}
+                                onPress={() => confirmDeleteRecord(pig.id!)}
+                              >
+                                <Ionicons
+                                  name="trash-outline"
+                                  size={15}
+                                  color="#D32F2F"
+                                />
+                              </TouchableOpacity>
+                            </View>
+                          )}
+                        </View>
+
+                        {/* VIEW MODE */}
+                        {!isEditing ? (
+                          <>
+                            {pig.overdueDays && isPending && (
+                              <View style={styles.overdueNoticeBox}>
+                                <Text style={styles.overdueNoticeTitle}>
+                                  Pregnancy check overdue by {pig.overdueDays}{' '}
+                                  days
+                                </Text>
+                                <View style={styles.overdueNoticeBtns}>
+                                  <TouchableOpacity
+                                    style={styles.confirmPillBtn}
+                                    onPress={() =>
+                                      handleQuickStatusUpdate(
+                                        pig.id!,
+                                        'Confirmed'
+                                      )
+                                    }
+                                  >
+                                    <Text style={styles.confirmPillText}>
+                                      Confirmed Pregnant
+                                    </Text>
+                                  </TouchableOpacity>
+                                  <TouchableOpacity
+                                    style={styles.secondaryPillBtn}
+                                    onPress={() =>
+                                      handleQuickStatusUpdate(pig.id!, 'Failed')
+                                    }
+                                  >
+                                    <Text style={styles.secondaryPillText}>
+                                      Not Pregnant
+                                    </Text>
+                                  </TouchableOpacity>
+                                </View>
+                              </View>
+                            )}
+
+                            <View style={styles.gridContainer}>
+                              <View style={styles.gridColumn}>
+                                <Text style={styles.fieldLabel}>Name</Text>
+                                <Text
+                                  style={[
+                                    styles.fieldValue,
+                                    {
+                                      color: theme.isDark ? '#FFF' : '#2D1F21',
+                                    },
+                                  ]}
+                                >
+                                  {pig.name}
+                                </Text>
+
+                                <Text
+                                  style={[styles.fieldLabel, { marginTop: 15 }]}
+                                >
+                                  Pregnancy Status
+                                </Text>
+                                <View
+                                  style={[
+                                    styles.badge,
+                                    {
+                                      backgroundColor: isConfirmed
+                                        ? '#E6F7ED'
+                                        : '#FFF3E0',
+                                      alignSelf: 'flex-start',
+                                      marginTop: 4,
+                                    },
+                                  ]}
+                                >
+                                  <View
+                                    style={[
+                                      styles.badgeDot,
+                                      {
+                                        backgroundColor: isConfirmed
+                                          ? '#2E7D32'
+                                          : '#E65100',
+                                      },
+                                    ]}
+                                  />
+                                  <Text
+                                    style={[
+                                      styles.badgeText,
+                                      {
+                                        color: isConfirmed
+                                          ? '#2E7D32'
+                                          : '#E65100',
+                                      },
+                                    ]}
+                                  >
+                                    {pig.pregnancyStatus}
+                                  </Text>
+                                </View>
+                              </View>
+
+                              <View style={styles.gridColumn}>
+                                <Text style={styles.fieldLabel}>
+                                  Insemination Date
+                                </Text>
+                                <Text
+                                  style={[
+                                    styles.fieldValue,
+                                    {
+                                      color: theme.isDark ? '#FFF' : '#2D1F21',
+                                    },
+                                  ]}
+                                >
+                                  {formatDateForDisplay(pig.inseminationDate)}
+                                </Text>
+
+                                <Text
+                                  style={[styles.fieldLabel, { marginTop: 15 }]}
+                                >
+                                  Movement Date
+                                </Text>
+                                <Text
+                                  style={[
+                                    styles.fieldValue,
+                                    {
+                                      color: theme.isDark ? '#FFF' : '#2D1F21',
+                                    },
+                                  ]}
+                                >
+                                  {formatDateForDisplay(pig.movementDate)}
+                                </Text>
+                              </View>
+                            </View>
+
+                            <View style={{ marginTop: 15 }}>
+                              <Text style={styles.fieldLabel}>
+                                Estimated Farrowing Date
+                              </Text>
+                              <Text style={styles.farrowingHighlight}>
+                                {formatDateForDisplay(pig.estimatedFarrowDate)}
+                              </Text>
+                            </View>
+                          </>
+                        ) : (
+                          /* EDIT MODE FORM */
+                          <View style={styles.editFormContainer}>
+                            <View style={styles.inputWrapper}>
+                              <Text style={styles.inputLabel}>Pig Name</Text>
+                              <TextInput
+                                style={[
+                                  styles.modalInput,
+                                  {
+                                    color: theme.isDark ? '#FFF' : '#2D1F21',
+                                    backgroundColor: theme.isDark
+                                      ? '#352F32'
+                                      : '#F9F5F5',
+                                  },
+                                ]}
+                                value={editName}
+                                onChangeText={setEditName}
+                              />
+                            </View>
+
+                            <View style={styles.inputWrapper}>
+                              <Text style={styles.inputLabel}>
+                                Insemination Date (YYYY-MM-DD)
+                              </Text>
+                              <TextInput
+                                style={[
+                                  styles.modalInput,
+                                  {
+                                    color: theme.isDark ? '#FFF' : '#2D1F21',
+                                    backgroundColor: theme.isDark
+                                      ? '#352F32'
+                                      : '#F9F5F5',
+                                  },
+                                ]}
+                                value={editInsDate}
+                                onChangeText={(val) => {
+                                  setEditInsDate(val);
+                                  setEditFarrowDate(calculateFarrowDate(val));
+                                }}
+                              />
+                            </View>
+
+                            <View style={styles.inputWrapper}>
+                              <Text style={styles.inputLabel}>
+                                Movement Date (YYYY-MM-DD)
+                              </Text>
+                              <TextInput
+                                style={[
+                                  styles.modalInput,
+                                  {
+                                    color: theme.isDark ? '#FFF' : '#2D1F21',
+                                    backgroundColor: theme.isDark
+                                      ? '#352F32'
+                                      : '#F9F5F5',
+                                  },
+                                ]}
+                                value={editMoveDate}
+                                onChangeText={setEditMoveDate}
+                              />
+                            </View>
+
+                            <Text style={[styles.fieldLabel, { marginTop: 5 }]}>
+                              Pregnancy Status
+                            </Text>
+                            <View style={styles.statusChipGrid}>
+                              <TouchableOpacity
+                                style={[
+                                  styles.statusChip,
+                                  editStatus === 'Pending' &&
+                                    styles.statusChipActiveWaiting,
+                                ]}
+                                onPress={() => setEditStatus('Pending')}
+                              >
+                                <View
+                                  style={[
+                                    styles.badgeDot,
+                                    { backgroundColor: '#E65100' },
+                                  ]}
+                                />
+                                <Text style={styles.chipText}>Pending</Text>
+                              </TouchableOpacity>
+
+                              <TouchableOpacity
+                                style={[
+                                  styles.statusChip,
+                                  editStatus === 'Confirmed' &&
+                                    styles.statusChipActiveConfirmed,
+                                ]}
+                                onPress={() => setEditStatus('Confirmed')}
+                              >
+                                <View
+                                  style={[
+                                    styles.badgeDot,
+                                    { backgroundColor: '#2E7D32' },
+                                  ]}
+                                />
+                                <Text
+                                  style={[
+                                    styles.chipText,
+                                    editStatus === 'Confirmed' && {
+                                      color: '#FFF',
+                                    },
+                                  ]}
+                                >
+                                  Confirmed
+                                </Text>
+                              </TouchableOpacity>
+
+                              <TouchableOpacity
+                                style={[
+                                  styles.statusChip,
+                                  editStatus === 'Failed' &&
+                                    styles.statusChipActiveGray,
+                                ]}
+                                onPress={() => setEditStatus('Failed')}
+                              >
+                                <Text style={styles.chipText}>Failed</Text>
+                              </TouchableOpacity>
+                            </View>
+
+                            <View style={styles.modalActions}>
+                              <TouchableOpacity
+                                style={styles.cancelBtn}
+                                onPress={() => setEditingPigId(null)}
+                              >
+                                <Text style={styles.cancelBtnText}>Cancel</Text>
+                              </TouchableOpacity>
+
+                              <TouchableOpacity
+                                style={styles.saveChangesBtn}
+                                onPress={() => handleSaveEdit(pig.id!)}
+                              >
+                                <Ionicons
+                                  name="checkmark"
+                                  size={16}
+                                  color="#FFF"
+                                />
+                                <Text style={styles.saveChangesBtnText}>
+                                  Save Changes
+                                </Text>
+                              </TouchableOpacity>
+                            </View>
+                          </View>
+                        )}
+                      </View>
+                    )}
+                  </View>
+                );
+              })}
+            </View>
+          )}
+        </ScrollView>
+      </TouchableWithoutFeedback>
+
+      {/* Floating Action Button */}
+      <TouchableOpacity
+        style={[styles.fab, { bottom: Math.max(insets.bottom + 50, 50) }]}
+        activeOpacity={0.8}
+        onPress={() => setModalVisible(true)}
+      >
+        <Ionicons name="add" size={30} color="#FFFFFF" />
+      </TouchableOpacity>
+
+      {/* Add New Record Modal with explicit KeyboardAvoidingView */}
+      <Modal
+        visible={modalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setModalVisible(false)}
+      >
+        <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+            style={styles.modalOverlay}
+          >
+            <View
+              style={[
+                styles.modalContent,
+                { backgroundColor: theme.isDark ? '#2A2528' : '#FFF' },
+              ]}
+            >
+              <View style={styles.modalHandle} />
+
+              <View style={styles.modalHeader}>
+                <Text
+                  style={[
+                    styles.modalTitle,
+                    { color: theme.isDark ? '#FFF' : '#2D1F21' },
+                  ]}
+                >
+                  Add New Record
+                </Text>
+                <TouchableOpacity
+                  style={styles.closeBtn}
+                  onPress={() => setModalVisible(false)}
+                >
+                  <Ionicons name="close" size={20} color="#8E7C80" />
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.modalForm}>
+                <View style={styles.inputWrapper}>
+                  <Text style={styles.inputLabel}>Pig Name / ID</Text>
+                  <TextInput
+                    style={[
+                      styles.modalInput,
+                      {
+                        color: theme.isDark ? '#FFF' : '#2D1F21',
+                        backgroundColor: theme.isDark ? '#352F32' : '#F9F5F5',
+                      },
+                    ]}
+                    placeholder="e.g. Sow #104"
+                    placeholderTextColor="#BBB"
+                    value={newName}
+                    onChangeText={setNewName}
+                  />
+                </View>
+
+                <View style={styles.inputWrapper}>
+                  <Text style={styles.inputLabel}>
+                    Insemination Date (YYYY-MM-DD)
+                  </Text>
+                  <TextInput
+                    style={[
+                      styles.modalInput,
+                      {
+                        color: theme.isDark ? '#FFF' : '#2D1F21',
+                        backgroundColor: theme.isDark ? '#352F32' : '#F9F5F5',
+                      },
+                    ]}
+                    placeholder="YYYY-MM-DD"
+                    placeholderTextColor="#BBB"
+                    value={newInsDate}
+                    onChangeText={setNewInsDate}
+                  />
+                </View>
+
+                <View style={styles.inputWrapper}>
+                  <Text style={styles.inputLabel}>
+                    Movement Date (Optional YYYY-MM-DD)
+                  </Text>
+                  <TextInput
+                    style={[
+                      styles.modalInput,
+                      {
+                        color: theme.isDark ? '#FFF' : '#2D1F21',
+                        backgroundColor: theme.isDark ? '#352F32' : '#F9F5F5',
+                      },
+                    ]}
+                    placeholder="YYYY-MM-DD"
+                    placeholderTextColor="#BBB"
+                    value={newMoveDate}
+                    onChangeText={setNewMoveDate}
+                  />
+                </View>
+
+                <TouchableOpacity
+                  style={styles.saveNewBtn}
+                  onPress={handleAddNewRecord}
+                >
+                  <Text style={styles.saveNewBtnText}>Save Sow Record</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </KeyboardAvoidingView>
+        </TouchableWithoutFeedback>
+      </Modal>
+    </View>
   );
 }
-
-// ... styles remain exactly as you have them
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FDE9EF'
   },
   scrollContent: {
-    paddingHorizontal: 25,
-    alignItems: 'center',
-    paddingBottom: 100 // Reduced this since we aren't hovering over it anymore
+    paddingHorizontal: 20,
+  },
+  header: {
+    marginBottom: 10,
+  },
+  headerTitle: {
+    fontSize: 26,
+    fontWeight: 'bold',
+    lineHeight: 32,
+  },
+  headerSubtitle: {
+    fontSize: 14,
+    marginTop: 6,
   },
   mainIllustration: {
     width: '100%',
-    height: 220,
-    marginVertical: 10
+    height: 120,
+    marginVertical: 10,
   },
-  header: {
-    paddingTop: 60,
-    paddingHorizontal: 25,
-    marginBottom: 10
+  alertCard: {
+    backgroundColor: '#FEF3C7',
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
   },
-  headerTitle: {
-    fontSize: 30,
-    fontWeight: 'bold',
-    color: '#000',
-    lineHeight: 34
+  alertHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+  },
+  bellIconBox: {
+    marginTop: 2,
+  },
+  alertTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#92400E',
+  },
+  alertSubtitle: {
+    fontSize: 12,
+    color: '#B45309',
+    marginTop: 2,
+  },
+  alertChipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 10,
+  },
+  alertTag: {
+    backgroundColor: '#FDE68A',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  alertTagText: {
+    fontSize: 12,
+    color: '#78350F',
+    fontWeight: '500',
   },
   listContainer: {
-    width: '100%'
-  },
-  accordionItem: {
-    backgroundColor: '#B68A8A',
-    borderRadius: 20,
-    marginBottom: 15,
-    paddingHorizontal: 20,
-    paddingVertical: 15
-  },
-  accordionHeader: {
-    flexDirection: 'row', 
-    justifyContent: 'space-between', 
-    alignItems: 'center' 
-  },
-  accordionTitle: { 
-    color: '#ffffff', 
-    fontSize: 20, 
-    fontWeight: 'bold' 
-  },
-  accordionBody: { 
-    backgroundColor: '#FFF', 
-    borderRadius: 20, 
-    marginTop: 10, 
-    padding: 15 
-  },
-  dataRow: { 
-    flexDirection: 'row', 
-    justifyContent: 'space-between', 
-    marginBottom: 5 
-  },
-  label: { color: '#666', fontSize: 14 },
-  value: { color: '#B68A8A', fontWeight: 'bold' },
-  valueHighlight: { color: '#8B4513', fontWeight: 'bold' },
-  valueFarrowing: { color: '#2E8B57', fontWeight: 'bold' },
-  
-  formContainer: {
-    width: '100%',
-    backgroundColor: '#B68A8A',
-    borderRadius: 20,
-    overflow: 'hidden',
-    marginBottom: 20
-  },
-  formHeader: {
-    paddingVertical: 20,
-    alignItems: 'center'
-  },
-  formHeaderText: {
-    color: '#FFF',
-    fontSize: 18,
-    fontWeight: 'bold'
-  },
-  inputBody: {
-    padding: 20,
-    alignItems: 'center'
-  },
-  input: {
-    backgroundColor: '#FFF',
-    width: '100%',
-    height: 50,
-    borderRadius: 15,
-    paddingHorizontal: 15,
-    marginBottom: 15
-  },
-  formActions: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 5
-  },
-  saveButtonInner: {
-    backgroundColor: '#8B6B6B',
-    paddingVertical: 12,
-    paddingHorizontal: 30,
-    borderRadius: 20
-  },
-  saveButtonText: {
-    color: '#FFF',
-    fontWeight: 'bold'
-  },
-  cancelButton: {
-    paddingVertical: 12,
-    paddingHorizontal: 30,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: '#FFF'
-  },
-  cancelButtonText: {
-    color: '#FFF'
-  },
-  // NEW STYLE FOR BUTTON IN LIST
-  addRecordBtn: {
-    backgroundColor: '#B68A8A',
-    height: 60,
-    borderRadius: 20,
-    justifyContent: 'center',
-    alignItems: 'center',
     marginTop: 10,
-    width: '100%',
-    // Shadow for depth
+  },
+  card: {
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 12,
+    elevation: 2,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 3,
-    elevation: 3
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
   },
-  buttonText: {
+  cardExpanded: {
+    elevation: 4,
+  },
+  cardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  cardHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  avatarContainer: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#FCE7F3',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarIcon: {
+    fontSize: 20,
+  },
+  pigInfoContainer: {
+    justifyContent: 'center',
+  },
+  pigName: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  badgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 4,
+  },
+  badge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 12,
+    gap: 4,
+  },
+  badgeDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  badgeText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  overdueBadge: {
+    backgroundColor: '#FEE2E2',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 8,
+  },
+  overdueBadgeText: {
+    color: '#991B1B',
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  cardHeaderRight: {
+    alignItems: 'flex-end',
+  },
+  farrowingLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#8E7C80',
+    letterSpacing: 0.5,
+  },
+  farrowingDate: {
+    fontSize: 13,
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  cardBody: {
+    marginTop: 12,
+  },
+  divider: {
+    height: 1,
+    marginVertical: 8,
+  },
+  bodyTitleRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  sectionHeaderTitle: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#8E7C80',
+    letterSpacing: 0.5,
+  },
+  actionIconRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  iconCircleBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#F3E8EA',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  gridContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 6,
+  },
+  gridColumn: {
+    flex: 1,
+  },
+  fieldLabel: {
+    fontSize: 12,
+    color: '#8E7C80',
+  },
+  fieldValue: {
+    fontSize: 14,
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  farrowingHighlight: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#C27581',
+    marginTop: 2,
+  },
+  overdueNoticeBox: {
+    backgroundColor: '#FEF2F2',
+    padding: 10,
+    borderRadius: 8,
+    marginBottom: 10,
+  },
+  overdueNoticeTitle: {
+    fontSize: 12,
+    color: '#991B1B',
+    fontWeight: '600',
+    marginBottom: 6,
+  },
+  overdueNoticeBtns: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  confirmPillBtn: {
+    backgroundColor: '#2E7D32',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 12,
+  },
+  confirmPillText: {
     color: '#FFF',
-    fontWeight: 'bold',
-    fontSize: 16
-  }
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  secondaryPillBtn: {
+    backgroundColor: '#E5E7EB',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 12,
+  },
+  secondaryPillText: {
+    color: '#374151',
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  editFormContainer: {
+    gap: 10,
+    marginTop: 6,
+  },
+  inputWrapper: {
+    gap: 4,
+  },
+  inputLabel: {
+    fontSize: 12,
+    color: '#8E7C80',
+    fontWeight: '500',
+  },
+  modalInput: {
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    fontSize: 14,
+  },
+  statusChipGrid: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  statusChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 16,
+    backgroundColor: '#E5E7EB',
+  },
+  statusChipActiveWaiting: {
+    backgroundColor: '#FFEDD5',
+  },
+  statusChipActiveConfirmed: {
+    backgroundColor: '#2E7D32',
+  },
+  statusChipActiveGray: {
+    backgroundColor: '#9CA3AF',
+  },
+  chipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#374151',
+  },
+  modalActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 10,
+    marginTop: 10,
+  },
+  cancelBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  cancelBtnText: {
+    color: '#8E7C80',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  saveChangesBtn: {
+    backgroundColor: '#C27581',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  saveChangesBtnText: {
+    color: '#FFF',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  fab: {
+    position: 'absolute',
+    right: 20,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: '#C27581',
+    alignItems: 'center',
+    justifyContent: 'center',
+    elevation: 5,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 4,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'flex-end',
+  },
+  modalContent: {
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: 20,
+  },
+  modalHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#D1D5DB',
+    alignSelf: 'center',
+    marginBottom: 12,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  closeBtn: {
+    padding: 4,
+  },
+  modalForm: {
+    gap: 12,
+  },
+  saveNewBtn: {
+    backgroundColor: '#C27581',
+    paddingVertical: 12,
+    borderRadius: 8,
+    alignItems: 'center',
+    marginTop: 8,
+  },
+  saveNewBtnText: {
+    color: '#FFF',
+    fontSize: 15,
+    fontWeight: '700',
+  },
 });

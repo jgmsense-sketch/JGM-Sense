@@ -1,30 +1,53 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useFonts } from 'expo-font';
 import { Stack, useRouter } from 'expo-router';
 import { updateProfile } from 'firebase/auth';
 import React, { useEffect, useState } from 'react';
-import { Alert, Image, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { auth } from '../../firebaseConfig';
-
+import {
+  Alert,
+  Modal,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
+import { auth } from '../../firebaseConfig';
 
 export default function ProfileScreen() {
   const router = useRouter();
-  const { theme } = useTheme();
+  const { theme, isDarkModeEnabled } = useTheme();
 
-  const [isEditing, setIsEditing] = useState(false);
+  // Load SF Pro Fonts
+  const [fontsLoaded] = useFonts({
+    'SF-Pro-Regular': require('../../assets/images/fonts/SFPRODISPLAYREGULAR.otf'),
+    'SF-Pro-Bold': require('../../assets/images/fonts/SFPRODISPLAYBOLD.otf'),
+  });
+
+  const [modalVisible, setModalVisible] = useState(false);
   const [name, setName] = useState(auth.currentUser?.displayName || 'User');
+  const [editName, setEditName] = useState(name);
 
   useEffect(() => {
     if (auth.currentUser?.displayName) {
       setName(auth.currentUser.displayName);
+      setEditName(auth.currentUser.displayName);
     }
   }, []);
 
   const handleUpdateProfile = async () => {
+    if (!editName.trim()) {
+      Alert.alert('Invalid Name', 'Username cannot be empty.');
+      return;
+    }
+
     try {
       if (auth.currentUser) {
-        await updateProfile(auth.currentUser, { displayName: name });
-        setIsEditing(false);
+        await updateProfile(auth.currentUser, { displayName: editName });
+        setName(editName);
+        setModalVisible(false);
         Alert.alert('Success', 'Your username has been updated!');
       }
     } catch (error: any) {
@@ -32,132 +55,297 @@ export default function ProfileScreen() {
     }
   };
 
+  if (!fontsLoaded) {
+    return null;
+  }
+
+  const userEmail = auth.currentUser?.email || '2303640@ub.edu.ph';
+
   return (
-    <View style={[styles.container, { backgroundColor: theme.background }]}>
+    <View style={[styles.container, { backgroundColor: theme.background || '#FFF6F6' }]}>
       <Stack.Screen options={{ headerShown: false }} />
-      <StatusBar barStyle="dark-content" />
+      <StatusBar barStyle={isDarkModeEnabled ? 'light-content' : 'dark-content'} />
 
-      <View style={[styles.topHeader, { backgroundColor: theme.sectionBg }]}>
-        <View style={styles.headerRow}>
-          <TouchableOpacity 
-            onPress={() => router.replace('/Account')} 
-            style={[styles.backButton, { backgroundColor: theme.itemBg }]}
-          >
-            <Ionicons name="chevron-back" size={24} color="#000" />
-          </TouchableOpacity>
-          <Text style={[styles.headerTitle, { color: theme.headerText }]}>My Profile</Text>
-        </View>
+      {/* Top Header */}
+      <View style={styles.headerRow}>
+        <TouchableOpacity
+          onPress={() => router.replace('/Account')}
+          style={styles.backButton}
+          activeOpacity={0.7}
+        >
+          <Ionicons name="chevron-back" size={28} color={theme.text || '#2D1F21'} />
+        </TouchableOpacity>
+        <Text style={[styles.headerTitle, { color: theme.text || '#2D1F21' }]}>
+          My Profile
+        </Text>
+      </View>
 
-        <View style={styles.avatarContainer}>
-          <View style={styles.imageWrapper}>
-            <Image source={require('./Profile.png')} style={styles.avatar} resizeMode="contain" />
-          </View>
-
-          <View style={styles.nameRow}>
-            {isEditing ? (
-              <TextInput
-                style={styles.nameInput}
-                value={name}
-                onChangeText={setName}
-                autoFocus={true}
-                returnKeyType="done"
-                onSubmitEditing={handleUpdateProfile}
-              />
-            ) : (
-              <Text style={[styles.userName, { color: theme.headerText }]}>{name}</Text>
-            )}
-
-            <TouchableOpacity onPress={() => (isEditing ? handleUpdateProfile() : setIsEditing(true))}>
-              <Ionicons
-                name={isEditing ? "checkmark-circle" : "pencil"}
-                size={20}
-                color={isEditing ? "#4CAF50" : theme.headerText}
-                style={styles.editIcon}
-              />
-            </TouchableOpacity>
-          </View>
-
-          <Text style={[styles.userEmail, { color: theme.sectionTitle }]}>
-            {auth.currentUser?.email || "User@email.com"}
-          </Text>
-        </View>
+      {/* Minimal Icon Avatar */}
+      <View style={styles.avatarContainer}>
+        <Ionicons name="person-outline" size={54} color="#A05C68" />
       </View>
 
       <View style={styles.content}>
-        <TouchableOpacity 
-          style={[styles.actionButton, { backgroundColor: theme.itemBg }]} 
-          onPress={() => router.push('/ChangePassword')}
-        >
-          <Text style={[styles.actionText, { color: theme.text }]}>Change Password</Text>
-          <Ionicons name="pencil" size={18} color="white" />
-        </TouchableOpacity>
+        {/* User Info Card */}
+        <View style={[styles.card, { backgroundColor: theme.sectionBg || '#FFFFFF' }]}>
+          <View style={styles.infoRow}>
+            <Text style={styles.infoLabel}>USERNAME</Text>
+            <Text style={[styles.infoValue, { color: theme.text || '#2D1F21' }]}>
+              {name}
+            </Text>
+          </View>
+          <View style={styles.divider} />
+          <View style={styles.infoRow}>
+            <Text style={styles.infoLabel}>EMAIL</Text>
+            <Text style={[styles.infoValue, { color: theme.text || '#2D1F21' }]}>
+              {userEmail}
+            </Text>
+          </View>
+        </View>
 
-        <TouchableOpacity 
-          style={[styles.actionButton, { backgroundColor: theme.itemBg }]} 
-          onPress={() => router.replace('/recovery-email')}
-        >
-          <Text style={[styles.actionText, { color: theme.text }]}>Add Recovery Email</Text>
-          <Ionicons name="pencil" size={18} color="white" />
-        </TouchableOpacity>
+        {/* Section Title */}
+        <Text style={styles.sectionTitle}>ACCOUNT ACTIONS</Text>
 
-        <View style={styles.footer}>
-          <TouchableOpacity style={styles.termsRow} onPress={() => router.push('/terms-and-conditions')}>
-            <View style={styles.line} />
-            <Text style={[styles.termsText, { color: theme.sectionTitle }]}>Terms & Agreement</Text>
-            <View style={styles.line} />
+        {/* Actions Group Card */}
+        <View style={[styles.card, { backgroundColor: theme.sectionBg || '#FFFFFF' }]}>
+          {/* Change Username Action */}
+          <TouchableOpacity
+            style={styles.actionRow}
+            activeOpacity={0.7}
+            onPress={() => {
+              setEditName(name);
+              setModalVisible(true);
+            }}
+          >
+            <View style={styles.actionLeft}>
+              <Ionicons name="pencil-outline" size={20} color={theme.text || '#2D1F21'} />
+              <Text style={[styles.actionText, { color: theme.text || '#2D1F21' }]}>
+                Change Username
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={16} color="#C4B4B7" />
           </TouchableOpacity>
 
-          <TouchableOpacity 
-            style={[styles.confirmButton, { backgroundColor: theme.itemBg }]} 
-            onPress={handleUpdateProfile}
+          <View style={styles.divider} />
+
+          {/* Change Password Action */}
+          <TouchableOpacity
+            style={styles.actionRow}
+            activeOpacity={0.7}
+            onPress={() => router.push('/ChangePassword' as any)}
           >
-            <Text style={[styles.confirmText, { color: theme.text }]}>CONFIRM CHANGE</Text>
+            <View style={styles.actionLeft}>
+              <Ionicons name="lock-closed-outline" size={20} color={theme.text || '#2D1F21'} />
+              <Text style={[styles.actionText, { color: theme.text || '#2D1F21' }]}>
+                Change Password
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={16} color="#C4B4B7" />
+          </TouchableOpacity>
+
+          <View style={styles.divider} />
+
+          {/* Recovery Email Action */}
+          <TouchableOpacity
+            style={styles.actionRow}
+            activeOpacity={0.7}
+            onPress={() => router.replace('/recovery-email' as any)}
+          >
+            <View style={styles.actionLeft}>
+              <Ionicons name="mail-outline" size={20} color={theme.text || '#2D1F21'} />
+              <Text style={[styles.actionText, { color: theme.text || '#2D1F21' }]}>
+                Recovery Email
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={16} color="#C4B4B7" />
           </TouchableOpacity>
         </View>
       </View>
+
+      {/* Edit Username Modal */}
+      <Modal
+        visible={modalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContent, { backgroundColor: theme.sectionBg || '#FFFFFF' }]}>
+            <Text style={[styles.modalTitle, { color: theme.text || '#2D1F21' }]}>
+              Change Username
+            </Text>
+            <TextInput
+              style={[
+                styles.modalInput,
+                { color: theme.text || '#2D1F21', borderColor: '#E5D1D6' },
+              ]}
+              value={editName}
+              onChangeText={setEditName}
+              autoFocus
+              placeholder="Enter new username"
+              placeholderTextColor="#999"
+            />
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={styles.modalCancelBtn}
+                onPress={() => setModalVisible(false)}
+              >
+                <Text style={styles.modalCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.modalSaveBtn}
+                onPress={handleUpdateProfile}
+              >
+                <Text style={styles.modalSaveText}>Save</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
 
-// THIS SECTION MUST BE PRESENT AT THE BOTTOM OF THE FILE
 const styles = StyleSheet.create({
- container: { flex: 1, backgroundColor: '#FCEBF0' },
- topHeader: { 
- backgroundColor: '#E5D1D6', 
- paddingTop: 60, 
- paddingBottom: 30, 
- borderBottomLeftRadius: 50,
- borderBottomRightRadius: 50,
- alignItems: 'center',
- },
- headerRow: { flexDirection: 'row', alignItems: 'center', width: '100%', paddingHorizontal: 25, marginBottom: 20 },
- backButton: { backgroundColor: '#C4A4A4', padding: 8, borderRadius: 20, marginRight: 15 },
- headerTitle: { fontSize: 22, fontWeight: 'bold', color: '#000' },
- avatarContainer: { alignItems: 'center' },
- imageWrapper: {
- width: 130, height: 130, borderRadius: 70, backgroundColor: '#FFF',
- justifyContent: 'center', alignItems: 'center', marginBottom: 10, overflow: 'hidden',
- },
- avatar: { width: 200, height: 200, marginBottom: -20, marginRight: 0 },
- nameRow: { flexDirection: 'row', alignItems: 'center' },
- userName: { fontSize: 24, fontWeight: 'bold', color: '#000' },
- nameInput: { 
- fontSize: 24, fontWeight: 'bold', color: '#B63A55', 
- borderBottomWidth: 1, borderBottomColor: '#B63A55',
- minWidth: 100, textAlign: 'center'
- },
- editIcon: { marginLeft: 10 },
- userEmail: { fontSize: 14, color: '#555', marginTop: 5 },
- content: { flex: 1, paddingHorizontal: 30, paddingTop: 40 },
- actionButton: { 
- backgroundColor: '#B68A8A', flexDirection: 'row', justifyContent: 'space-between', 
- alignItems: 'center', paddingVertical: 15, paddingHorizontal: 20, borderRadius: 15, marginBottom: 15 
- },
- actionText: { color: 'white', fontSize: 16, fontWeight: '600', padding: 5 },
- footer: { flex: 1, justifyContent: 'flex-end', marginBottom: 40 },
- termsRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 25 },
- line: { flex: 1, height: 1, backgroundColor: '#999' },
- termsText: { marginHorizontal: 15, color: '#3b3b3b', fontSize: 14, marginVertical: 10 },
- confirmButton: { backgroundColor: '#B68A8A', paddingVertical: 18, borderRadius: 30, alignItems: 'center', marginBottom: 50 },
- confirmText: { color: 'white', fontWeight: 'bold', fontSize: 16, letterSpacing: 1, padding: 5 },
+  container: {
+    flex: 1,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingTop: 60,
+    paddingBottom: 10,
+  },
+  backButton: {
+    marginRight: 12,
+  },
+  headerTitle: {
+    fontFamily: 'SF-Pro-Bold',
+    fontSize: 24,
+  },
+  avatarContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 25,
+    marginBottom: 35,
+  },
+  content: {
+    paddingHorizontal: 20,
+  },
+  card: {
+    borderRadius: 20,
+    paddingVertical: 8,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 2,
+    marginBottom: 25,
+  },
+  infoRow: {
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+  },
+  infoLabel: {
+    fontFamily: 'SF-Pro-Bold',
+    fontSize: 10,
+    color: '#A08C90',
+    letterSpacing: 0.8,
+    marginBottom: 4,
+  },
+  infoValue: {
+    fontFamily: 'SF-Pro-Bold',
+    fontSize: 16,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: '#F7F0F1',
+    marginHorizontal: 20,
+  },
+  sectionTitle: {
+    fontFamily: 'SF-Pro-Bold',
+    fontSize: 11,
+    color: '#A08C90',
+    letterSpacing: 0.8,
+    marginLeft: 8,
+    marginBottom: 10,
+  },
+  actionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingVertical: 18,
+  },
+  actionLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  actionText: {
+    fontFamily: 'SF-Pro-Bold',
+    fontSize: 15,
+    marginLeft: 14,
+  },
+
+  /* Modal Styles */
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.4)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalContent: {
+    width: '80%',
+    borderRadius: 20,
+    padding: 24,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+    elevation: 5,
+  },
+  modalTitle: {
+    fontFamily: 'SF-Pro-Bold',
+    fontSize: 18,
+    marginBottom: 16,
+    textAlign: 'center',
+  },
+  modalInput: {
+    fontFamily: 'SF-Pro-Regular',
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    fontSize: 16,
+    marginBottom: 20,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  modalCancelBtn: {
+    flex: 1,
+    paddingVertical: 14,
+    borderRadius: 12,
+    backgroundColor: '#F3EFEF',
+    alignItems: 'center',
+  },
+  modalCancelText: {
+    fontFamily: 'SF-Pro-Bold',
+    fontSize: 15,
+    color: '#666',
+  },
+  modalSaveBtn: {
+    flex: 1,
+    paddingVertical: 14,
+    borderRadius: 12,
+    backgroundColor: '#C27581',
+    alignItems: 'center',
+  },
+  modalSaveText: {
+    fontFamily: 'SF-Pro-Bold',
+    fontSize: 15,
+    color: '#FFF',
+  },
 });

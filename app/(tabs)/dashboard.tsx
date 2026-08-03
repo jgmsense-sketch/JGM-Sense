@@ -1,72 +1,106 @@
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useRouter } from 'expo-router';
-import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Image,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { useTemp } from '../../context/TempContext';
 import { useTheme } from '../../context/ThemeContext';
 import { auth } from '../../firebaseConfig';
 
+type CameraStatus = 'online' | 'connecting' | 'offline';
+
+interface CameraConfig {
+  id: string;
+  title: string;
+  penId: string;
+  ipAddress: string;
+  streamPort?: number;
+}
+
 const notificationsData = [
   { id: 1, name: 'Temperature', action: ' Regulating sudden temperature spike.', time: '12:04 pm', isNew: true },
-  { id: 2, name: 'Tobia Rodic', action: ' commented on your last video', time: '11:10 am', isNew: false },
-  { id: 3, name: 'Nathan Bruner', action: ' posted 2 new links', time: '09:00 am', isNew: false },
+  { id: 2, name: 'Gestation', action: ' New Piglet Born', time: '11:10 am', isNew: true },
+  { id: 3, name: 'Storage', action: 'Storage Cleaned', time: '09:00 am', isNew: false },
 ];
 
 export default function Dashboard() {
-  const theme = useTheme();
+  const { theme, isDarkModeEnabled } = useTheme();
+  const { currentTemp } = useTemp();
   const router = useRouter();
-  const userName = auth.currentUser?.displayName || "User";
+  const userName = auth.currentUser?.displayName || "Ashley";
   const [showNotifications, setShowNotifications] = useState(false);
   
   const scrollRef = useRef<ScrollView>(null);
 
+  // ESP32-CAM Configurations matching LiveFeed
+  const farrowingConfig: CameraConfig = {
+    id: 'farrowing',
+    title: 'Farrowing Area',
+    penId: 'Pen 01',
+    ipAddress: '192.168.1.100', // <-- Replace with your Farrowing ESP32 IP
+    streamPort: 81,
+  };
+
+  const broodingConfig: CameraConfig = {
+    id: 'brooding',
+    title: 'Brooding Area',
+    penId: 'Pen 02',
+    ipAddress: '192.168.1.101', // <-- Replace with your Brooding ESP32 IP
+    streamPort: 81,
+  };
+
   useFocusEffect(
     useCallback(() => {
-      // Reset scroll position when entering the screen
       scrollRef.current?.scrollTo({ y: 0, animated: false });
-
       return () => {
-        // Close notifications when leaving the screen
         setShowNotifications(false);
       };
     }, [])
   );
 
-  const currentTemp = 35; 
-
-  const getTempStatus = (temp: number) => {
-    if (temp <= 29 || temp >= 39) {
+  const getTempStatus = (temp: number | null | undefined) => {
+    if (temp === null || temp === undefined) {
       return { 
-        label: 'CRITICAL', 
-        color: '#FF3B30', 
-        gradient: ['#FF3B30', '#8B0000'] as const 
+        label: 'OFFLINE', 
+        gradient: ['#C2B9BD', '#948A8E'] as const 
       };
     }
-    if ((temp >= 30 && temp <= 31) || (temp >= 36 && temp <= 38)) {
+    if (temp <= 26) {
+      return { 
+        label: 'COOLING', 
+        gradient: ['#7FB8FC', '#2F6FED'] as const 
+      };
+    }
+    if (temp <= 36) {
+      return { 
+        label: 'OPTIMAL', 
+        gradient: ['#7FD8A3', '#3FA66E'] as const 
+      };
+    }
+    if (temp <= 37) {
       return { 
         label: 'WARNING', 
-        color: '#FF9500', 
-        gradient: ['#FF9500', '#FF7B00'] as const 
+        gradient: ['#FFCF6B', '#F2994A'] as const 
       };
     }
     return { 
-      label: 'OPTIMAL', 
-      color: '#00D26A', 
-      gradient: ['#00D26A', '#008000'] as const 
+      label: 'CRITICAL', 
+      gradient: ['#FF8F6B', '#D43C4A'] as const 
     };
   };
 
   const status = getTempStatus(currentTemp);
 
-  const displayDate = useMemo(() => {
-    const today = new Date();
-    return today.toLocaleDateString('en-US', {
-      month: 'long',
-      day: 'numeric',
-    });
-  }, []);
-
   return (
-    <View style={styles.mainContainer}>
+    <View style={{ flex: 1, backgroundColor: theme.background || '#FFF0F3' }}>
       <ScrollView 
         ref={scrollRef}
         contentContainerStyle={styles.scrollContent} 
@@ -75,88 +109,142 @@ export default function Dashboard() {
         
         {/* Header Area */}
         <View style={styles.header}>
-          <Text style={[styles.todayText, { color: theme.headerText }]}>
-            Today{" "}
-            <Text style={styles.dateHighlight}>{displayDate}</Text>
-          </Text>
+          <View style={styles.logoCircle}>
+            <Image 
+              source={require('./Pictures/JGMLogo.png')} 
+              style={styles.logoImage} 
+              resizeMode="contain" 
+            />
+          </View>
 
+          {/* Notification Bell */}
           <View style={styles.bellWrapper}>
             <TouchableOpacity 
-              style={[styles.bellCircle, { backgroundColor: '#F7A8B8' }]} 
+              style={styles.bellCircle} 
               onPress={() => setShowNotifications(!showNotifications)}
             >
-              <Image source={require('./bell.png')} style={styles.bellIcon} resizeMode="contain" />
+              <Ionicons name="notifications-outline" size={24} color="#444" />
               <View style={styles.notificationBadge}>
                 <Text style={styles.notificationBadgeText}>3</Text>
               </View>
             </TouchableOpacity>
 
             {showNotifications && (
-              <View style={styles.dropdownContainer}>
-                <View style={styles.dropdownTriangle} />
-                <View style={styles.dropdownHeader}>
+              <View style={[
+                styles.dropdownContainer,
+                { backgroundColor: isDarkModeEnabled ? '#2C2C2C' : '#FFF' }
+              ]}>
+                <View style={[
+                  styles.dropdownTriangle,
+                  { borderBottomColor: isDarkModeEnabled ? '#C0656F' : '#F7A8B8' }
+                ]} />
+                <View style={[
+                  styles.dropdownHeader,
+                  { backgroundColor: isDarkModeEnabled ? '#C0656F' : '#F7A8B8' }
+                ]}>
                   <Text style={styles.dropdownHeaderText}>NOTIFICATIONS</Text>
                 </View>
-                {/* FIXED: Changed from <div> to <View> */}
                 <View style={styles.dropdownContent}>
                   {notificationsData.map((notif, index) => (
-                    <View key={notif.id} style={[styles.notifItem, index !== notificationsData.length - 1 && styles.notifBorder]}>
-                      <View style={styles.notifAvatar} />
+                    <View key={notif.id} style={[
+                      styles.notifItem,
+                      index !== notificationsData.length - 1 && [
+                        styles.notifBorder,
+                        { borderBottomColor: isDarkModeEnabled ? '#3A3A3A' : '#F0F0F0' }
+                      ]
+                    ]}>
+                      <View style={[
+                        styles.notifAvatar,
+                        { backgroundColor: isDarkModeEnabled ? '#3A3A3A' : '#F0F2F5' }
+                      ]} />
                       <View style={styles.notifTextContainer}>
                         {notif.isNew && (
                           <View style={styles.newTag}>
                             <Text style={styles.newTagText}>NEW</Text>
                           </View>
                         )}
-                        <Text style={styles.notifMainText}>
-                          <Text style={styles.notifName}>{notif.name} </Text> 
-                          <Text style={styles.notifAction}>{notif.action}</Text>
+                        <Text style={[
+                          styles.notifMainText,
+                          isDarkModeEnabled && { color: '#E0E0E0' }
+                        ]}>
+                          <Text style={[
+                            styles.notifName,
+                            { color: isDarkModeEnabled ? '#FFFFFF' : '#333' }
+                          ]}>{notif.name} </Text> 
+                          <Text style={[
+                            styles.notifAction,
+                            { color: isDarkModeEnabled ? '#AAA' : '#888' }
+                          ]}>{notif.action}</Text>
                         </Text>
-                        <Text style={styles.notifTime}>{notif.time}</Text>
+                        <Text style={[
+                          styles.notifTime,
+                          { color: isDarkModeEnabled ? '#888' : '#A0A0A0' }
+                        ]}>{notif.time}</Text>
                       </View>
                     </View>
                   ))}
                 </View>
 
                 <TouchableOpacity 
-                  style={styles.seeAllButton} 
+                  style={[
+                    styles.seeAllButton,
+                    { borderTopColor: isDarkModeEnabled ? '#3A3A3A' : '#F0F0F0' }
+                  ]}
                   onPress={() => router.push('/Notification')}
                 >
-                    <Text style={styles.seeAllText}>See all notifications</Text>
+                  <Text style={[
+                    styles.seeAllText,
+                    { color: isDarkModeEnabled ? '#E0A0AF' : '#F7A8B8' }
+                  ]}>See all notifications</Text>
                 </TouchableOpacity>
               </View>
             )}
           </View>
         </View>
- 
-        {/* Reminder Card */}
-        <LinearGradient colors={['#a87d8d', '#e0b5c1']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.reminderCard}>
-          <Image source={require('@/assets/images/JGMLogo.png')} style={styles.pigImage} />          
-          <View style={styles.reminderContent}>
-            <Text style={styles.reminderTitle}>OINK! REMINDER</Text>
-            {/* FIXED: Changed from <div> to <View> */}
-            <View style={styles.nameContainer}>
-              <Text style={styles.nameText}>{userName}</Text>
-            </View>
-            <View style={styles.datePill}>
-              <Text style={styles.datePillText}>Farrowing Date:{'\n'} April 25-27</Text>
-            </View>
-            <TouchableOpacity style={styles.openBtn} onPress={() => router.replace('/(tabs)/GestationManagement')}>
-              <Text style={styles.btnText}>Open</Text>
-            </TouchableOpacity>
-          </View>
-        </LinearGradient>
-    
-        {/* Camera Feeds */}
-        <TouchableOpacity style={styles.cameraCard} onPress={() => router.replace('/(tabs)/LiveFeed')}>
-          <Image source={require('@/assets/images/littlepigs.jpg')} style={styles.cameraImage} />
-          <View style={styles.badge}><Text style={styles.badgeText}>Farrowing Area</Text></View>
-        </TouchableOpacity>
 
-        <TouchableOpacity style={styles.cameraCard} onPress={() => router.replace('/(tabs)/LiveFeed')}>
-          <Image source={require('@/assets/images/littlepigs.jpg')} style={styles.cameraImage} />
-          <View style={styles.badge}><Text style={styles.badgeText}>Brooding Area</Text></View>
-        </TouchableOpacity>
+        {/* Reminder Card */}
+        <LinearGradient 
+          colors={['#E0A0AF', '#F7A8B8']} 
+          start={{ x: 0, y: 0 }} 
+          end={{ x: 1, y: 1 }} 
+          style={styles.reminderCard}
+        >
+          <View style={styles.reminderTopRow}>
+            <View style={styles.reminderLogoCircle}>
+              <Image source={require('./Pictures/JGMLogo.png')} style={styles.reminderLogoImage} resizeMode="contain" />
+            </View>
+            <View style={styles.reminderTextGroup}>
+              <Text style={styles.reminderTitle}>
+                OINK! REMINDER <Text style={styles.userNameText}>{userName}</Text>
+              </Text>
+              <Text style={styles.farrowingText}>
+                Farrowing Date: <Text style={styles.farrowingDateHighlight}>April 25–27</Text>
+              </Text>
+            </View>
+            <View style={styles.radioDot} />
+          </View>
+
+          <TouchableOpacity style={styles.openBtn} onPress={() => router.replace('/(tabs)/GestationManagement')}>
+            <Text style={styles.btnText}>Open</Text>
+          </TouchableOpacity>
+        </LinearGradient>
+
+        {/* Section Header */}
+        <Text style={styles.sectionHeader}>PEN OVERVIEW</Text>
+    
+        {/* Farrowing Area Dynamic Camera Feed */}
+        <DashboardCameraCard
+          config={farrowingConfig}
+          placeholderImage={require('./Pictures/littlepigs.jpg')}
+          onPress={() => router.replace('/(tabs)/LiveFeed')}
+        />
+
+        {/* Brooding Area Dynamic Camera Feed */}
+        <DashboardCameraCard
+          config={broodingConfig}
+          placeholderImage={require('./Pictures/littlepigs.jpg')}
+          onPress={() => router.replace('/(tabs)/LiveFeed')}
+        />
 
         {/* Dynamic Temperature Card */}
         <LinearGradient 
@@ -169,13 +257,21 @@ export default function Dashboard() {
              <Text style={styles.thermoIcon}>🌡️</Text>
           </View>
           <View style={styles.tempRight}>
-            <Text style={styles.tempLabel}>Real Time{'\n'}Temperature</Text>
-            <Text style={styles.tempValue}>{currentTemp}°</Text>
-            <Text style={styles.statusLabel}>{status.label}</Text>
+            <Text style={styles.tempLabel}>REAL-TIME TEMP</Text>
+            <Text style={styles.tempValue}>{currentTemp !== null && currentTemp !== undefined ? `${currentTemp}°` : '--°'}</Text>
           </View>
-          <TouchableOpacity style={styles.overrideBtn} onPress={() => router.replace('/(tabs)/Temperature')}>
-            <Text style={styles.overrideText}>Override</Text>
-          </TouchableOpacity>
+          
+          <View style={styles.tempActions}>
+            <View style={styles.statusBadge}>
+              <Text style={styles.statusLabel}>{status.label}</Text>
+            </View>
+            <TouchableOpacity 
+              style={styles.overrideBtn} 
+              onPress={() => router.replace('/(tabs)/Temperature')}
+            >
+              <Text style={styles.overrideText}>Override</Text>
+            </TouchableOpacity>
+          </View>
         </LinearGradient>
         
         <View style={{ height: 100 }} /> 
@@ -184,55 +280,446 @@ export default function Dashboard() {
   );
 }
 
+// Sub-component for Dashboard Live Feeds matching Livefeed logic
+interface DashboardCameraCardProps {
+  config: CameraConfig;
+  placeholderImage: any;
+  onPress: () => void;
+}
+
+function DashboardCameraCard({ config, placeholderImage, onPress }: DashboardCameraCardProps) {
+  const { title, penId, ipAddress, streamPort = 81 } = config;
+  const [status, setStatus] = useState<CameraStatus>('connecting');
+
+  const streamUrl = `http://${ipAddress}:${streamPort}/stream`;
+  const pingUrl = `http://${ipAddress}`;
+
+  const checkCameraConnection = useCallback(async () => {
+    setStatus((prev) => (prev === 'offline' ? 'connecting' : prev));
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 3500);
+
+    try {
+      const response = await fetch(pingUrl, {
+        method: 'GET',
+        signal: controller.signal,
+      });
+
+      clearTimeout(timeoutId);
+
+      if (response.ok || response.status === 200) {
+        setStatus('online');
+      } else {
+        setStatus('offline');
+      }
+    } catch (error) {
+      clearTimeout(timeoutId);
+      setStatus('offline');
+    }
+  }, [pingUrl]);
+
+  useEffect(() => {
+    checkCameraConnection();
+
+    const interval = setInterval(() => {
+      checkCameraConnection();
+    }, 10000);
+
+    return () => clearInterval(interval);
+  }, [checkCameraConnection]);
+
+  return (
+    <TouchableOpacity style={styles.cameraCard} activeOpacity={0.9} onPress={onPress}>
+      {status === 'online' && (
+        <Image
+          source={{ uri: streamUrl }}
+          style={styles.cameraImage}
+          defaultSource={placeholderImage}
+        />
+      )}
+
+      {status === 'connecting' && (
+        <View style={styles.statePlaceholderConnecting}>
+          <ActivityIndicator size="small" color="#D87588" style={{ marginBottom: 6 }} />
+          <Text style={styles.stateTitle}>Connecting to {title}...</Text>
+        </View>
+      )}
+
+      {status === 'offline' && (
+        <View style={styles.statePlaceholderOffline}>
+          <MaterialCommunityIcons name="satellite-variant" size={28} color="#9E9E9E" style={{ marginBottom: 4 }} />
+          <Text style={styles.stateTitle}>{title} Unavailable</Text>
+          <Text style={styles.stateDescription}>Tap to open Live Feed</Text>
+        </View>
+      )}
+
+      <View style={styles.badge}>
+        <Text style={styles.badgeText}>{title}</Text>
+      </View>
+    </TouchableOpacity>
+  );
+}
+
 const styles = StyleSheet.create({
-  mainContainer: { flex: 1, backgroundColor: '#FCF3F5' },
-  scrollContent: { padding: 20, paddingTop: 55 },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 15, zIndex: 10 },
-  todayText: { fontSize: 40, fontWeight: '700', marginTop: 13, lineHeight: 45 },
-  dateHighlight: { fontWeight: '700', fontSize: 22 },
-  bellWrapper: { position: 'relative', zIndex: 100 },
-  bellCircle: { width: 50, height: 50, borderRadius: 25, justifyContent: 'center', alignItems: 'center', elevation: 2, marginTop: 15 },
-  bellIcon: { width: 40, height: 40 },
-  notificationBadge: { position: 'absolute', top: -5, right: -5, backgroundColor: '#D9534F', borderRadius: 10, width: 20, height: 20, justifyContent: 'center', alignItems: 'center' },
-  notificationBadgeText: { color: '#FFF', fontSize: 12, fontWeight: 'bold' },
-  dropdownContainer: { position: 'absolute', top: 65, right: 0, width: 320, backgroundColor: '#FFF', borderRadius: 15, elevation: 8, zIndex: 1000 },
-  dropdownTriangle: { position: 'absolute', top: -10, right: 15, width: 0, height: 0, borderLeftWidth: 10, borderRightWidth: 10, borderBottomWidth: 10, borderLeftColor: 'transparent', borderRightColor: 'transparent', borderBottomColor: '#F7A8B8' }, 
-  dropdownHeader: { backgroundColor: '#F7A8B8', paddingVertical: 12, paddingHorizontal: 15, borderTopLeftRadius: 15, borderTopRightRadius: 15 },
-  dropdownHeaderText: { color: '#FFF', fontWeight: '600', fontSize: 14, letterSpacing: 0.5 },
-  dropdownContent: { paddingHorizontal: 15 },
-  notifItem: { flexDirection: 'row', paddingVertical: 15 },
-  notifBorder: { borderBottomWidth: 1, borderBottomColor: '#F0F0F0' },
-  notifAvatar: { width: 45, height: 45, borderRadius: 22.5, backgroundColor: '#F0F2F5', marginRight: 15 },
-  notifTextContainer: { flex: 1, position: 'relative' },
-  newTag: { position: 'absolute', right: 0, top: 0, backgroundColor: '#95C14F', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 4 },
-  newTagText: { color: '#FFF', fontSize: 9, fontWeight: 'bold' },
-  notifMainText: { fontSize: 14, lineHeight: 20, paddingRight: 40, marginBottom: 5 },
-  notifName: { fontWeight: 'bold', color: '#333' },
-  notifAction: { color: '#888' },
-  notifTime: { color: '#A0A0A0', fontSize: 12, textAlign: 'right' },
-  seeAllButton: { paddingVertical: 12, alignItems: 'center', borderTopWidth: 1, borderTopColor: '#F0F0F0' },
-  seeAllText: { color: '#F7A8B8', fontSize: 14, fontWeight: '700' },
-  reminderCard: { flexDirection: 'row', borderRadius: 25, marginBottom: 15, padding: 15, alignItems: 'center' },
-  pigImage: { width: 80, height: 80, borderRadius: 40, marginRight: 15 },
-  reminderContent: { flex: 1 },
-  reminderTitle: { fontSize: 25, fontWeight: '800', color: '#FFF' },
-  datePill: { backgroundColor: '#F7A8B8', paddingHorizontal: 10, paddingVertical: 7, borderRadius: 15, marginBottom: 5 },
-  datePillText: { color: '#FFF', fontSize: 15, fontWeight: '700' },
-  nameContainer: { marginBottom: 5 },
-  nameText: { color: '#FFF', fontWeight: '800', fontSize: 20 },
-  openBtn: { alignItems: 'center', backgroundColor: '#F7A8B8', paddingVertical: 10, borderRadius: 15 },
-  btnText: { color: '#FFF', fontWeight: 'bold', fontSize: 12 },
-  cameraCard: { borderRadius: 25, overflow: 'hidden', marginBottom: 15 },
-  cameraImage: { width: '100%', height: 200 },
-  badge: { position: 'absolute', top: 15, right: 15, backgroundColor: 'rgba(255,255,255,0.6)', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 15 },
-  badgeText: { color: '#444', fontSize: 12, fontWeight: 'bold' },
-  tempCard: { borderRadius: 25, flexDirection: 'row', padding: 15, position: 'relative' },
-  tempLeft: { justifyContent: 'center', marginRight: 15 },
-  thermoIcon: { fontSize: 65 },
-  tempRight: { flex: 1, justifyContent: 'center' },
-  tempLabel: { color: '#FFF', fontSize: 20, fontWeight: '700' },
-  tempValue: { fontSize: 65, fontWeight: '800', color: '#FFF', marginTop: -5 },
-  statusLabel: { color: '#FFF', fontWeight: 'bold', fontSize: 14, marginTop: -5 },
-  overrideBtn: { position: 'absolute', bottom: 20, right: 15, backgroundColor: 'rgba(255, 255, 255, 0.3)', paddingHorizontal: 15, paddingVertical: 10, borderRadius: 15 },
-  overrideText: { color: '#FFF', fontWeight: 'bold', fontSize: 18 }
+  // ==========================================
+  // 1. LAYOUT & CONTAINER STYLES
+  // ==========================================
+  scrollContent: {
+    padding: 20,
+    paddingTop: 50,
+  },
+  bottomSpacer: {
+    height: 100,
+  },
+  sectionHeader: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#9C8A90',
+    letterSpacing: 1.2,
+    marginBottom: 14,
+  },
+
+  // ==========================================
+  // 2. HEADER & LOGO STYLES
+  // ==========================================
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 20,
+    zIndex: 10,
+  },
+  logoCircle: {
+    width: 75,
+    height: 75,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  logoImage: {
+    width: '100%',
+    height: '100%',
+  },
+  bellWrapper: {
+    position: 'relative',
+    zIndex: 100,
+  },
+  bellCircle: {
+    width: 50,
+    height: 50,
+    borderRadius: 24,
+    backgroundColor: '#FFFFFF',
+    justifyContent: 'center',
+    alignItems: 'center',
+    elevation: 3,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+  },
+  notificationBadge: {
+    position: 'absolute',
+    top: 2,
+    right: 2,
+    width: 18,
+    height: 18,
+    borderRadius: 10,
+    backgroundColor: '#E0536C',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  notificationBadgeText: {
+    color: '#FFF',
+    fontSize: 10,
+    fontWeight: 'bold',
+  },
+
+  // ==========================================
+  // 3. NOTIFICATIONS DROPDOWN
+  // ==========================================
+  dropdownContainer: {
+    position: 'absolute',
+    top: 58,
+    right: 0,
+    width: 300,
+    backgroundColor: '#FFF',
+    borderRadius: 15,
+    elevation: 8,
+    zIndex: 1000,
+  },
+  dropdownTriangle: {
+    position: 'absolute',
+    top: -10,
+    right: 14,
+    width: 0,
+    height: 0,
+    borderLeftWidth: 10,
+    borderRightWidth: 10,
+    borderBottomWidth: 10,
+    borderLeftColor: 'transparent',
+    borderRightColor: 'transparent',
+    borderBottomColor: '#F7A8B8',
+  },
+  dropdownHeader: {
+    backgroundColor: '#F7A8B8',
+    paddingVertical: 10,
+    paddingHorizontal: 15,
+    borderTopLeftRadius: 15,
+    borderTopRightRadius: 15,
+  },
+  dropdownHeaderText: {
+    color: '#FFF',
+    fontSize: 13,
+    fontWeight: '600',
+    letterSpacing: 0.5,
+  },
+  dropdownContent: {
+    paddingHorizontal: 15,
+  },
+  notifItem: {
+    flexDirection: 'row',
+    paddingVertical: 12,
+  },
+  notifBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: '#F0F0F0',
+  },
+  notifAvatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#F0F2F5',
+    marginRight: 12,
+  },
+  notifTextContainer: {
+    flex: 1,
+  },
+  newTag: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    backgroundColor: '#95C14F',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  newTagText: {
+    color: '#FFF',
+    fontSize: 8,
+    fontWeight: 'bold',
+  },
+  notifMainText: {
+    fontSize: 13,
+    lineHeight: 18,
+    paddingRight: 35,
+    marginBottom: 3,
+  },
+  notifName: {
+    fontWeight: 'bold',
+    color: '#333',
+  },
+  notifAction: {
+    color: '#888',
+  },
+  notifTime: {
+    color: '#A0A0A0',
+    fontSize: 11,
+    textAlign: 'right',
+  },
+  seeAllButton: {
+    paddingVertical: 10,
+    alignItems: 'center',
+    borderTopWidth: 1,
+    borderTopColor: '#F0F0F0',
+  },
+  seeAllText: {
+    color: '#F7A8B8',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+
+  // ==========================================
+  // 4. REMINDER CARD STYLES
+  // ==========================================
+  reminderCard: {
+    borderRadius: 28,
+    padding: 20,
+    marginBottom: 25,
+  },
+  reminderTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 18,
+  },
+  reminderLogoCircle: {
+    width: 64,
+    height: 64,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 14,
+  },
+  reminderLogoImage: {
+    width: '100%',
+    height: '100%',
+  },
+  reminderTextGroup: {
+    flex: 1,
+  },
+  reminderTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    letterSpacing: 0.3,
+  },
+  userNameText: {
+    fontSize: 16,
+    fontWeight: '400',
+    color: '#FFE0E8',
+  },
+  farrowingText: {
+    fontSize: 14,
+    color: 'rgba(255,255,255,0.85)',
+    marginTop: 4,
+  },
+  farrowingDateHighlight: {
+    fontWeight: 'bold',
+    color: '#FFFFFF',
+  },
+  radioDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: 'rgba(255,255,255,0.7)',
+  },
+  openBtn: {
+    backgroundColor: 'rgba(255, 255, 255, 0.25)',
+    paddingVertical: 12,
+    borderRadius: 22,
+    alignItems: 'center',
+  },
+  btnText: {
+    color: '#FFF',
+    fontSize: 16,
+    fontWeight: '800',
+  },
+
+  // ==========================================
+  // 5. CAMERA & PEN OVERVIEW CARDS
+  // ==========================================
+  cameraCard: {
+    position: 'relative',
+    height: 160,
+    borderRadius: 24,
+    overflow: 'hidden',
+    marginBottom: 18,
+    backgroundColor: '#000000',
+  },
+  cameraImage: {
+    width: '100%',
+    height: '100%',
+    resizeMode: 'cover',
+  },
+  badge: {
+    position: 'absolute',
+    top: 14,
+    right: 14,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 20,
+    elevation: 2,
+  },
+  badgeText: {
+    color: '#2C2C2C',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  statePlaceholderConnecting: {
+    width: '100%',
+    height: '100%',
+    backgroundColor: '#FDECF0',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+  },
+  statePlaceholderOffline: {
+    width: '100%',
+    height: '100%',
+    backgroundColor: '#2A2A2A',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+  },
+  stateTitle: { 
+    fontSize: 14, 
+    fontWeight: '700', 
+    color: '#FFFFFF', 
+    marginBottom: 2, 
+    textAlign: 'center',
+  },
+  stateDescription: { 
+    fontSize: 11, 
+    color: '#B0B0B0', 
+    textAlign: 'center',
+  },
+
+  // ==========================================
+  // 6. REAL-TIME TEMPERATURE CARD
+  // ==========================================
+  tempCard: {
+    position: 'relative',
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 24,
+    padding: 18,
+  },
+  tempLeft: {
+    marginRight: 12,
+  },
+  thermoIcon: {
+    fontSize: 38,
+  },
+  tempRight: {
+    flex: 1,
+  },
+  tempLabel: {
+    color: '#E8F5E9',
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+  },
+  tempValue: {
+    fontSize: 42,
+    fontWeight: '800',
+    color: '#FFF',
+    marginTop: -4,
+  },
+  tempActions: {
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+  },
+  statusBadge: {
+    backgroundColor: 'rgba(255,255,255,0.25)',
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 14,
+    marginBottom: 8,
+  },
+  statusLabel: {
+    color: '#FFF',
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+  },
+  overrideBtn: {
+    backgroundColor: 'rgba(255, 255, 255, 0.35)',
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 14,
+  },
+  overrideText: {
+    color: '#FFF',
+    fontSize: 13,
+    fontWeight: '800',
+  },
 });

@@ -1,30 +1,53 @@
-// IMPORTS & CONFIGURATION
-import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Alert, Dimensions, Image, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-
+import { Ionicons } from '@expo/vector-icons';
 import * as AuthSession from "expo-auth-session";
 import * as Google from 'expo-auth-session/providers/google';
+import { useFonts } from 'expo-font';
+import { useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { GoogleAuthProvider, signInWithCredential, signInWithEmailAndPassword } from 'firebase/auth';
+import React, { useEffect, useState } from 'react';
+import {
+  Alert,
+  Image,
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  TouchableWithoutFeedback,
+  View,
+} from 'react-native';
 import { auth } from '../../firebaseConfig';
 
 WebBrowser.maybeCompleteAuthSession();
-
-const { height } = Dimensions.get('window');
 
 export default function LoginScreen() {
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+
+  // Load SF Pro Fonts
+  const [fontsLoaded] = useFonts({
+    'SF-Pro-Regular': require('../../assets/images/fonts/SFPRODISPLAYREGULAR.otf'),
+    'SF-Pro-Bold': require('../../assets/images/fonts/SFPRODISPLAYBOLD.otf'),
+  });
+
+  const redirectUri = AuthSession.makeRedirectUri({
+    native: 'jgmsense://redirect',
+  });
 
   const [request, response, promptAsync] = Google.useAuthRequest({
     webClientId: '864904306291-arr0d17ls2s1j1qnnl195gr9mkvtvg4m.apps.googleusercontent.com',
     iosClientId: '864904306291-arr0d17ls2s1j1qnnl195gr9mkvtvg4m.apps.googleusercontent.com',
     androidClientId: '864904306291-5um28d2fkv94uuh7susu7otvv6cpppif.apps.googleusercontent.com',
-    redirectUri: AuthSession.makeRedirectUri({
-      native: "jgmsense://redirect",
-    }),
+    redirectUri,
+    responseType: 'id_token',
+    scopes: ['profile', 'email'],
   });
 
   useEffect(() => {
@@ -35,7 +58,7 @@ export default function LoginScreen() {
         .then(() => router.replace('/(tabs)/dashboard'))
         .catch((error) => Alert.alert("Google Sign-In Error", error.message));
     }
-  }, [response]);
+  }, [response, router]);
 
   const handleLogin = async () => {
     if (!email || !password) {
@@ -44,130 +67,291 @@ export default function LoginScreen() {
     }
     try {
       await signInWithEmailAndPassword(auth, email, password);
-      router.replace('/(tabs)/dashboard'); 
+      router.replace('/(tabs)/dashboard');
     } catch (error: any) {
       Alert.alert("Login Error", error.message);
     }
   };
 
+  if (!fontsLoaded) {
+    return null;
+  }
+
   return (
-    <View style={styles.mainContainer}>
-      <View style={styles.topSection}>
-        <Image 
-          source={require('./JGMLogo.png')} 
-          style={styles.logoImage} 
-          resizeMode="contain"
-        />
-        <Text style={styles.welcomeText}>Hello!</Text>
-        <Text style={styles.subText}>Welcome to JGM-Sense</Text>
-      </View>
+    <KeyboardAvoidingView
+      style={styles.mainContainer}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 20}
+    >
+      <StatusBar barStyle="dark-content" />
+      <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          {/* Top Logo & Title Section */}
+          <View style={styles.topSection}>
+            <Image 
+              source={require('./JGMLogo.png')} 
+              style={styles.logoImage} 
+              resizeMode="contain" 
+            />
+            <Text style={styles.welcomeText}>Welcome to JGM-Sense</Text>
+            <Text style={styles.subText}>
+              Sign in to continue monitoring your{'\n'}farrowing system.
+            </Text>
+          </View>
 
-      <View style={styles.whiteCard}>
-        <Text style={styles.loginHeader}>Login</Text>
+          {/* Center Card */}
+          <View style={styles.cardContainer}>
+            {/* Email Input */}
+            <Text style={styles.inputLabel}>EMAIL ADDRESS</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="you@example.com"
+              placeholderTextColor="#C2B4B6"
+              autoCapitalize="none"
+              keyboardType="email-address"
+              value={email}
+              onChangeText={setEmail}
+            />
 
-        <TextInput 
-          style={styles.input} 
-          placeholder="Email" 
-          placeholderTextColor="#999" 
-          autoCapitalize="none" 
-          keyboardType="email-address"
-          value={email}
-          onChangeText={setEmail} 
-        />
+            {/* Password Input */}
+            <Text style={styles.inputLabel}>PASSWORD</Text>
+            <View style={styles.passwordContainer}>
+              <TextInput
+                style={styles.passwordInput}
+                placeholder="••••••••"
+                placeholderTextColor="#C2B4B6"
+                secureTextEntry={!showPassword}
+                value={password}
+                onChangeText={setPassword}
+              />
+              <TouchableOpacity
+                onPress={() => setShowPassword(!showPassword)}
+                style={styles.eyeIcon}
+              >
+                <Ionicons
+                  name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                  size={20}
+                  color="#8E7C80"
+                />
+              </TouchableOpacity>
+            </View>
 
-        <TextInput 
-          style={styles.input} 
-          placeholder="Password" 
-          secureTextEntry 
-          placeholderTextColor="#999" 
-          value={password}
-          onChangeText={setPassword} 
-        />
+            {/* Forgot Password */}
+            <TouchableOpacity
+              style={styles.forgotBtn}
+              onPress={() => router.push('/(auth)/ForgotPassword' as any)}
+            >
+              <Text style={styles.forgotText}>Forgot Password?</Text>
+            </TouchableOpacity>
 
-        <TouchableOpacity>
-          <Text style={styles.forgotText}>Forgot Password?</Text>
-        </TouchableOpacity>
+            {/* Sign In Button */}
+            <TouchableOpacity
+              style={styles.signInButton}
+              onPress={handleLogin}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.signInButtonText}>Sign In</Text>
+            </TouchableOpacity>
 
-        <TouchableOpacity style={styles.loginButton} onPress={handleLogin}>
-          <Text style={styles.loginButtonText}>Login</Text>
-        </TouchableOpacity>
+            {/* OR Divider */}
+            <View style={styles.dividerRow}>
+              <View style={styles.line} />
+              <Text style={styles.orText}>OR</Text>
+              <View style={styles.line} />
+            </View>
 
-        <View style={styles.dividerRow}>
-          <View style={styles.line} />
-          <Text style={styles.orText}>OR</Text>
-          <View style={styles.line} />
-        </View>
+            {/* Google Button */}
+            <TouchableOpacity
+              style={styles.googleButton}
+              disabled={!request}
+              activeOpacity={0.8}
+              onPress={() => {
+                promptAsync({ showInRecents: true });
+              }}
+            >
+              <Image
+                source={require('./GoogleIcon.png')}
+                style={styles.googleIcon}
+              />
+              <Text style={styles.googleButtonText}>Continue with Google</Text>
+            </TouchableOpacity>
+          </View>
 
-        {/* --- GOOGLE SIGN IN BUTTON --- */}
-        <TouchableOpacity 
-          style={styles.googleButton} 
-          disabled={!request}
-          onPress={() => { 
-            promptAsync({ showInRecents: true }); 
-          }}>
-          {/* Use require directly here to avoid TypeScript module errors */}
-          <Image source={require('./GoogleIcon.png')} style={styles.googleIcon} /> 
-          <Text style={styles.googleButtonText}>Sign in with Google</Text>
-        </TouchableOpacity>
-
-        <View style={styles.signupRow}>
-          <Text style={styles.noAccountText}>Don't have an account? </Text>
-          <TouchableOpacity onPress={() => router.push('/(auth)/Registration')}>
-            <Text style={styles.signupText}>Sign Up</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-    </View>
+          {/* Footer Signup Link */}
+          <View style={styles.signupRow}>
+            <Text style={styles.noAccountText}>{"Don't have an account? "}</Text>
+            <TouchableOpacity onPress={() => router.push('/(auth)/Registration')}>
+              <Text style={styles.signupText}>Create Account</Text>
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
+      </TouchableWithoutFeedback>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  mainContainer: { flex: 1, backgroundColor: '#EE9CA7' },
-  topSection: { height: height * 0.38, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 30 },
-  whiteCard: { 
-    flex: 1, 
-    backgroundColor: '#FFF', 
-    borderTopLeftRadius: 40, 
-    borderTopRightRadius: 40, 
-    padding: 30,
-    marginTop: -20, 
-    elevation: 10,
+  mainContainer: {
+    flex: 1,
+    backgroundColor: '#FDF0F0',
+  },
+  scrollContent: {
+    flexGrow: 1,
+    paddingHorizontal: 24,
+    paddingTop: 60,
+    paddingBottom: 40,
+    justifyContent: 'center',
+  },
+  topSection: {
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  logoImage: {
+    width: 110,
+    height: 110,
+    marginBottom: 12,
+  },
+  welcomeText: {
+    fontFamily: 'SF-Pro-Bold',
+    fontSize: 26,
+    color: '#2D1F21',
+    marginBottom: 8,
+    textAlign: 'center',
+  },
+  subText: {
+    fontFamily: 'SF-Pro-Regular',
+    fontSize: 14,
+    color: '#8E7C80',
+    textAlign: 'center',
+    lineHeight: 20,
+  },
+  cardContainer: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 28,
+    padding: 24,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: -3 },
-    shadowOpacity: 0.1,
-    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.03,
+    shadowRadius: 12,
+    elevation: 3,
   },
-  logoImage: { width: 150, height: 150, marginBottom: 10 },
-  welcomeText: { fontSize: 36, fontWeight: 'bold', color: '#fff' },
-  subText: { fontSize: 16, color: '#fff', opacity: 0.8 },
-  loginHeader: { fontSize: 24, fontWeight: 'bold', color: '#EE9CA7', marginBottom: 20 },
-  input: { backgroundColor: '#fff', height: 55, borderRadius: 15, paddingHorizontal: 20, marginBottom: 15, borderWidth: 1, borderColor: '#ffd7d7' },
-  forgotText: { textAlign: 'right', color: '#EE9CA7', marginBottom: 20, fontWeight: '500' },
-  loginButton: { backgroundColor: '#EE9CA7', height: 55, borderRadius: 15, justifyContent: 'center', alignItems: 'center' },
-  loginButtonText: { color: '#fff', fontSize: 18, fontWeight: 'bold' },
-  
-  googleButton: { 
-    flexDirection: 'row', 
-    backgroundColor: '#fff', 
-    height: 55, 
-    borderRadius: 15, 
-    justifyContent: 'center', 
-    alignItems: 'center', 
-    borderWidth: 1, 
-    borderColor: '#DDD' 
+  inputLabel: {
+    fontFamily: 'SF-Pro-Bold',
+    fontSize: 11,
+    color: '#8E7C80',
+    letterSpacing: 0.8,
+    marginBottom: 8,
   },
-  googleButtonText: { color: '#555', fontSize: 16, fontWeight: '600' },
-  googleIcon: { 
-    width: 24, 
-    height: 24, 
-    marginRight: 12,
-    resizeMode: 'contain'
+  input: {
+    fontFamily: 'SF-Pro-Regular',
+    backgroundColor: '#F9F5F5',
+    height: 52,
+    borderRadius: 16,
+    paddingHorizontal: 16,
+    fontSize: 15,
+    color: '#2D1F21',
+    marginBottom: 16,
   },
-
-  dividerRow: { flexDirection: 'row', alignItems: 'center', marginVertical: 20 },
-  line: { flex: 1, height: 1, backgroundColor: '#DDD' },
-  orText: { marginHorizontal: 10, color: '#999', fontSize: 14 },
-  signupRow: { flexDirection: 'row', justifyContent: 'center', marginTop: 25 },
-  noAccountText: { color: '#666' },
-  signupText: { color: '#EE9CA7', fontWeight: 'bold' },
+  passwordContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F9F5F5',
+    height: 52,
+    borderRadius: 16,
+    paddingHorizontal: 16,
+    marginBottom: 8,
+  },
+  passwordInput: {
+    fontFamily: 'SF-Pro-Regular',
+    flex: 1,
+    height: '100%',
+    fontSize: 15,
+    color: '#2D1F21',
+  },
+  eyeIcon: {
+    padding: 4,
+  },
+  forgotBtn: {
+    alignSelf: 'flex-end',
+    marginBottom: 20,
+  },
+  forgotText: {
+    fontFamily: 'SF-Pro-Bold',
+    fontSize: 13,
+    color: '#C27581',
+  },
+  signInButton: {
+    backgroundColor: '#D98A95',
+    height: 54,
+    borderRadius: 27,
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#D98A95',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+  signInButtonText: {
+    fontFamily: 'SF-Pro-Bold',
+    color: '#FFFFFF',
+    fontSize: 16,
+  },
+  dividerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginVertical: 20,
+  },
+  line: {
+    flex: 1,
+    height: 1,
+    backgroundColor: '#F0E6E7',
+  },
+  orText: {
+    fontFamily: 'SF-Pro-Bold',
+    marginHorizontal: 12,
+    color: '#C4B4B7',
+    fontSize: 11,
+    letterSpacing: 0.8,
+  },
+  googleButton: {
+    flexDirection: 'row',
+    backgroundColor: '#FFFFFF',
+    height: 52,
+    borderRadius: 26,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#EFE6E7',
+  },
+  googleIcon: {
+    width: 20,
+    height: 20,
+    marginRight: 10,
+    resizeMode: 'contain',
+  },
+  googleButtonText: {
+    fontFamily: 'SF-Pro-Bold',
+    color: '#2D1F21',
+    fontSize: 15,
+  },
+  signupRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    marginTop: 28,
+  },
+  noAccountText: {
+    fontFamily: 'SF-Pro-Regular',
+    color: '#8E7C80',
+    fontSize: 14,
+  },
+  signupText: {
+    fontFamily: 'SF-Pro-Bold',
+    color: '#C27581',
+    fontSize: 14,
+  },
 });

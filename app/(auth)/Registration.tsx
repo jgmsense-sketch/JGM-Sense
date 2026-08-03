@@ -1,237 +1,414 @@
+import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
+import { createUserWithEmailAndPassword, sendEmailVerification } from 'firebase/auth';
 import React, { useState } from 'react';
 import {
-    ActivityIndicator, Alert, Dimensions,
-    KeyboardAvoidingView, Platform,
-    ScrollView,
-    StyleSheet, Text, TextInput,
-    TouchableOpacity, View
+  ActivityIndicator,
+  Alert,
+  Image,
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  TouchableWithoutFeedback,
+  View,
 } from 'react-native';
+import { useTheme } from '../../context/ThemeContext';
 import { auth } from '../../firebaseConfig';
-
-/** * FIREBASE IMPORTS:
- * createUserWithEmailAndPassword: Creates the account in Firebase Auth.
- * sendEmailVerification: Sends the "Click here to verify" email.
- */
-import { createUserWithEmailAndPassword, sendEmailVerification } from 'firebase/auth';
-
-const { height } = Dimensions.get('window');
 
 export default function SignupScreen() {
   const router = useRouter();
 
-  /**
-   * 1. STATE MANAGEMENT:
-   * These variables store the data the user types into the input fields.
-   * 'setLoading' is used to show a spinner during the network request.
-   */
+  // Safe extraction with fallbacks to avoid context crashes
+  const themeContext = useTheme();
+  const theme = themeContext?.theme || {};
+  const isDarkModeEnabled = themeContext?.isDarkModeEnabled || false;
+
+  // State Management
   const [firstname, setFname] = useState('');
   const [lastname, setLname] = useState('');
+  const [phone, setPhone] = useState('');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+
+  // UI States
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [focusedField, setFocusedField] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  /**
-   * 2. MAIN REGISTRATION LOGIC:
-   * This function handles the "backend" connection.
-   */
+  // Main Registration Logic
   const handleRegister = async () => {
-    // Basic Client-Side Validation
     if (!firstname || !lastname || !username || !email || !password || !confirmPassword) {
-      Alert.alert("Error", "Please fill in all required fields.");
+      Alert.alert('Error', 'Please fill in all required fields.');
       return;
     }
     if (password !== confirmPassword) {
-      Alert.alert("Error", "Passwords do not match.");
+      Alert.alert('Error', 'Passwords do not match.');
       return;
     }
 
-    setLoading(true); // Show the loading spinner
+    setLoading(true);
 
     try {
-      /**
-       * STEP A: Create the Auth Account
-       * We use trim() to remove any accidental spaces in the email.
-       */
       const userCredential = await createUserWithEmailAndPassword(auth, email.trim(), password);
-      
-      /**
-       * STEP B: Send Verification Email
-       * This sends the automated email from Firebase so the user can prove they own the email.
-       */
       await sendEmailVerification(userCredential.user);
-      
-      // Notify the user and redirect to the Login screen
-      Alert.alert(
-        "Verify Your Email", 
-        "Account created! We've sent a verification link to your email. Please verify before logging in.",
-        [{ text: "OK", onPress: () => router.replace('/') }] 
-      );
-      
-    } catch (error: any) {
-      // Map technical Firebase error codes to user-friendly messages
-      let errorMessage = "An error occurred during registration.";
-      if (error.code === 'auth/email-already-in-use') errorMessage = "That email is already registered.";
-      if (error.code === 'auth/invalid-email') errorMessage = "Please enter a valid email address.";
-      if (error.code === 'auth/weak-password') errorMessage = "Password should be at least 6 characters.";
 
-      Alert.alert("Registration Failed", errorMessage);
+      Alert.alert(
+        'Verify Your Email',
+        "Account created! We've sent a verification link to your email. Please verify before logging in.",
+        [{ text: 'OK', onPress: () => router.replace('/') }]
+      );
+    } catch (error: any) {
+      let errorMessage = 'An error occurred during registration.';
+      if (error.code === 'auth/email-already-in-use')
+        errorMessage = 'That email is already registered.';
+      if (error.code === 'auth/invalid-email')
+        errorMessage = 'Please enter a valid email address.';
+      if (error.code === 'auth/weak-password')
+        errorMessage = 'Password should be at least 6 characters.';
+
+      Alert.alert('Registration Failed', errorMessage);
     } finally {
-      setLoading(false); // Hide the spinner
+      setLoading(false);
     }
   };
 
+  // Dynamic Theme Palette
+  const isDark = isDarkModeEnabled;
+  const bgColor = theme.background || (isDark ? '#121212' : '#FCEBF0');
+  const cardBg = theme.sectionBg || (isDark ? '#1E1E1E' : '#FFFFFF');
+  const inputBg = isDark ? '#2A2A2A' : '#FAF0F2';
+  const textColor = theme.text || (isDark ? '#FFFFFF' : '#2D1F21');
+  const labelColor = isDark ? '#B0A0A3' : '#8E7C80';
+  const primaryAccent = '#C26D80';
+  const iconColor = isDark ? '#999999' : '#8E7C80';
+
   return (
-    /**
-     * 3. KEYBOARD AVOIDING VIEW:
-     * Ensures that the keyboard doesn't cover the input fields when it pops up.
-     */
-    <KeyboardAvoidingView 
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'} 
-      style={{ flex: 1 }}
+    <KeyboardAvoidingView
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      style={{ flex: 1, backgroundColor: bgColor }}
     >
-      {/**
-       * 4. SCROLLVIEW:
-       * Allows the user to scroll through all input fields on smaller screens.
-       */}
-      <ScrollView 
-        style={styles.mainContainer} 
-        contentContainerStyle={{ flexGrow: 1 }}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* HEADER SECTION: Back button and Pink background */}
-        <View style={styles.topSection}>
+      <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
+        <ScrollView
+          style={[styles.mainContainer, { backgroundColor: bgColor }]}
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          {/* Header Section */}
           <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-            <Text style={styles.backText}>← Back to login</Text>
+            <Ionicons name="arrow-back" size={20} color={textColor} />
+            <Text style={[styles.backText, { color: textColor }]}> Back to Login</Text>
           </TouchableOpacity>
-        </View>
 
-        {/* INPUT CARD: The main container for user data entry */}
-        <View style={styles.whiteCard}>
-          <Text style={styles.header}>Sign Up</Text>
+          {/* Logo Container (Placeholder Removed & Logo Enlarged) */}
+          <View style={styles.logoContainer}>
+            <Image
+              source={require('../../assets/images/JGMLogo.png')}
+              style={styles.logoImage}
+              resizeMode="contain"
+            />
+            <Text style={[styles.title, { color: textColor }]}>Create Your Account</Text>
+            <Text style={[styles.subtitle, { color: labelColor }]}>
+              Create an account to start monitoring your farrowing system.
+            </Text>
+          </View>
 
-          {/* Form Fields: Each TextInput updates a state variable */}
-          <TextInput 
-            style={styles.input} 
-            placeholder="First Name" 
-            placeholderTextColor="#999"
-            value={firstname}
-            onChangeText={setFname}
-          />
+          {/* Form Card */}
+          <View style={[styles.card, { backgroundColor: cardBg }]}>
+            {/* First Name */}
+            <Text style={[styles.fieldLabel, { color: labelColor }]}>FIRST NAME</Text>
+            <View
+              style={[
+                styles.inputWrapper,
+                { backgroundColor: inputBg },
+                focusedField === 'fname' && { borderColor: primaryAccent, borderWidth: 1.5 },
+              ]}
+            >
+              <Ionicons name="person-outline" size={20} color={iconColor} style={styles.inputIcon} />
+              <TextInput
+                style={[styles.input, { color: textColor }]}
+                placeholder="First name"
+                placeholderTextColor="#A09093"
+                value={firstname}
+                onChangeText={setFname}
+                onFocus={() => setFocusedField('fname')}
+                onBlur={() => setFocusedField(null)}
+              />
+            </View>
 
-          <TextInput 
-            style={styles.input} 
-            placeholder="Last Name" 
-            placeholderTextColor="#999"
-            value={lastname}
-            onChangeText={setLname}
-          />
+            {/* Last Name */}
+            <Text style={[styles.fieldLabel, { color: labelColor }]}>LAST NAME</Text>
+            <View
+              style={[
+                styles.inputWrapper,
+                { backgroundColor: inputBg },
+                focusedField === 'lname' && { borderColor: primaryAccent, borderWidth: 1.5 },
+              ]}
+            >
+              <Ionicons name="person-outline" size={20} color={iconColor} style={styles.inputIcon} />
+              <TextInput
+                style={[styles.input, { color: textColor }]}
+                placeholder="Last name"
+                placeholderTextColor="#A09093"
+                value={lastname}
+                onChangeText={setLname}
+                onFocus={() => setFocusedField('lname')}
+                onBlur={() => setFocusedField(null)}
+              />
+            </View>
 
-          <TextInput 
-            style={styles.input} 
-            placeholder="Phone Number" 
-            keyboardType="phone-pad" 
-            placeholderTextColor="#999" 
-          />
+            {/* Phone Number */}
+            <Text style={[styles.fieldLabel, { color: labelColor }]}>PHONE NUMBER</Text>
+            <View
+              style={[
+                styles.inputWrapper,
+                { backgroundColor: inputBg },
+                focusedField === 'phone' && { borderColor: primaryAccent, borderWidth: 1.5 },
+              ]}
+            >
+              <Ionicons name="call-outline" size={20} color={iconColor} style={styles.inputIcon} />
+              <TextInput
+                style={[styles.input, { color: textColor }]}
+                placeholder="+63 9XX XXX XXXX"
+                placeholderTextColor="#A09093"
+                keyboardType="phone-pad"
+                value={phone}
+                onChangeText={setPhone}
+                onFocus={() => setFocusedField('phone')}
+                onBlur={() => setFocusedField(null)}
+              />
+            </View>
 
-          <TextInput
-            style={styles.input}
-            placeholder="Username"
-            placeholderTextColor="#999"
-            value={username}
-            onChangeText={setUsername}
-            autoCapitalize="none"
-          />
+            {/* Username */}
+            <Text style={[styles.fieldLabel, { color: labelColor }]}>USERNAME</Text>
+            <View
+              style={[
+                styles.inputWrapper,
+                { backgroundColor: inputBg },
+                focusedField === 'username' && { borderColor: primaryAccent, borderWidth: 1.5 },
+              ]}
+            >
+              <Ionicons name="person-circle-outline" size={20} color={iconColor} style={styles.inputIcon} />
+              <TextInput
+                style={[styles.input, { color: textColor }]}
+                placeholder="Choose a username"
+                placeholderTextColor="#A09093"
+                autoCapitalize="none"
+                value={username}
+                onChangeText={setUsername}
+                onFocus={() => setFocusedField('username')}
+                onBlur={() => setFocusedField(null)}
+              />
+            </View>
 
-          <TextInput 
-            style={styles.input} 
-            placeholder="Email" 
-            placeholderTextColor="#999"
-            value={email}
-            onChangeText={setEmail}
-            autoCapitalize="none"
-            keyboardType="email-address"
-          />
-          
-          <TextInput 
-            style={styles.input} 
-            placeholder="Password" 
-            secureTextEntry 
-            placeholderTextColor="#999"
-            value={password}
-            onChangeText={setPassword}
-          />
+            {/* Email Address */}
+            <Text style={[styles.fieldLabel, { color: labelColor }]}>EMAIL ADDRESS</Text>
+            <View
+              style={[
+                styles.inputWrapper,
+                { backgroundColor: inputBg },
+                focusedField === 'email' && { borderColor: primaryAccent, borderWidth: 1.5 },
+              ]}
+            >
+              <Ionicons name="mail-outline" size={20} color={iconColor} style={styles.inputIcon} />
+              <TextInput
+                style={[styles.input, { color: textColor }]}
+                placeholder="you@example.com"
+                placeholderTextColor="#A09093"
+                keyboardType="email-address"
+                autoCapitalize="none"
+                value={email}
+                onChangeText={setEmail}
+                onFocus={() => setFocusedField('email')}
+                onBlur={() => setFocusedField(null)}
+              />
+            </View>
 
-          <TextInput 
-            style={styles.input} 
-            placeholder="Confirm Password" 
-            secureTextEntry 
-            placeholderTextColor="#999"
-            value={confirmPassword}
-            onChangeText={setConfirmPassword}
-          />
+            {/* Password */}
+            <Text style={[styles.fieldLabel, { color: labelColor }]}>PASSWORD</Text>
+            <View
+              style={[
+                styles.inputWrapper,
+                { backgroundColor: inputBg },
+                focusedField === 'password' && { borderColor: primaryAccent, borderWidth: 1.5 },
+              ]}
+            >
+              <Ionicons name="lock-closed-outline" size={20} color={iconColor} style={styles.inputIcon} />
+              <TextInput
+                style={[styles.input, { color: textColor }]}
+                placeholder="Create a password"
+                placeholderTextColor="#A09093"
+                secureTextEntry={!showPassword}
+                value={password}
+                onChangeText={setPassword}
+                onFocus={() => setFocusedField('password')}
+                onBlur={() => setFocusedField(null)}
+              />
+              <TouchableOpacity onPress={() => setShowPassword(!showPassword)}>
+                <Ionicons
+                  name={showPassword ? 'eye-outline' : 'eye-off-outline'}
+                  size={20}
+                  color={iconColor}
+                />
+              </TouchableOpacity>
+            </View>
 
-          {/**
-           * 5. ACTION BUTTON:
-           * If 'loading' is true, it shows an ActivityIndicator (spinner).
-           * If 'loading' is false, it shows the "Sign Up" text.
-           */}
-          <TouchableOpacity 
-            style={styles.signupButton} 
-            onPress={handleRegister}
-            disabled={loading}
-          >
-            {loading ? (
-              <ActivityIndicator color="#fff" />
-            ) : (
-              <Text style={styles.buttonText}>Sign Up</Text>
-            )}
-          </TouchableOpacity>
-          
-          {/* Extra spacing at the bottom to ensure the last field is fully scrollable */}
-          <View style={{ height: 40 }} />
-        </View>
-      </ScrollView>
+            {/* Confirm Password */}
+            <Text style={[styles.fieldLabel, { color: labelColor }]}>CONFIRM PASSWORD</Text>
+            <View
+              style={[
+                styles.inputWrapper,
+                { backgroundColor: inputBg },
+                focusedField === 'confirm' && { borderColor: primaryAccent, borderWidth: 1.5 },
+              ]}
+            >
+              <Ionicons name="lock-closed-outline" size={20} color={iconColor} style={styles.inputIcon} />
+              <TextInput
+                style={[styles.input, { color: textColor }]}
+                placeholder="Re-enter your password"
+                placeholderTextColor="#A09093"
+                secureTextEntry={!showConfirmPassword}
+                value={confirmPassword}
+                onChangeText={setConfirmPassword}
+                onFocus={() => setFocusedField('confirm')}
+                onBlur={() => setFocusedField(null)}
+              />
+              <TouchableOpacity onPress={() => setShowConfirmPassword(!showConfirmPassword)}>
+                <Ionicons
+                  name={showConfirmPassword ? 'eye-outline' : 'eye-off-outline'}
+                  size={20}
+                  color={iconColor}
+                />
+              </TouchableOpacity>
+            </View>
+
+            {/* Submit Button */}
+            <TouchableOpacity
+              style={[styles.submitButton, { backgroundColor: primaryAccent }]}
+              onPress={handleRegister}
+              disabled={loading}
+              activeOpacity={0.85}
+            >
+              {loading ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text style={styles.submitButtonText}>Create Account</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+
+          {/* Footer Navigation */}
+          <View style={styles.footerRow}>
+            <Text style={{ color: labelColor, fontSize: 14 }}>Already have an account? </Text>
+            <TouchableOpacity onPress={() => router.replace('/')}>
+              <Text style={{ color: primaryAccent, fontWeight: 'bold', fontSize: 14 }}>
+                Sign In
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
+      </TouchableWithoutFeedback>
     </KeyboardAvoidingView>
   );
 }
 
-/**
- * 6. STYLING:
- * Defines the UI look (colors, borders, and layouts).
- */
 const styles = StyleSheet.create({
-  mainContainer: { flex: 1, backgroundColor: '#EE9CA7' },
-  topSection: { height: height * 0.20, justifyContent: 'center', paddingLeft: 30 },
-  backButton: { marginTop: 20 },
-  backText: { color: '#fff', fontSize: 16, opacity: 0.9 },
-  whiteCard: { 
-    flex: 1, 
-    backgroundColor: '#FFDDE1', 
-    borderTopLeftRadius: 40, 
-    borderTopRightRadius: 40, 
-    padding: 30,
-    minHeight: height * 0.8 // Ensures the pink card occupies enough height to look clean
+  mainContainer: {
+    flex: 1,
   },
-  header: { fontSize: 32, fontWeight: 'bold', color: '#EE9CA7', marginBottom: 25 },
-  input: { 
-    backgroundColor: '#fff', 
-    height: 55, 
-    borderRadius: 15, 
-    paddingHorizontal: 20, 
-    marginBottom: 15,
-    elevation: 2 // Adds a subtle shadow on Android
+  scrollContent: {
+    paddingHorizontal: 20,
+    paddingTop: 50,
+    paddingBottom: 40,
   },
-  signupButton: { 
-    backgroundColor: '#EE9CA7', 
-    height: 55, 
-    borderRadius: 15, 
-    justifyContent: 'center', 
+  backButton: {
+    flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 10,
-    marginBottom: 20
+    marginBottom: 10,
   },
-  buttonText: { color: '#fff', fontSize: 18, fontWeight: 'bold' },
+  backText: {
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  logoContainer: {
+    alignItems: 'center',
+    marginBottom: 25,
+  },
+  logoImage: {
+    width: 110,
+    height: 110,
+    marginBottom: 12,
+  },
+  title: {
+    fontSize: 26,
+    fontWeight: 'bold',
+    marginBottom: 6,
+    textAlign: 'center',
+  },
+  subtitle: {
+    fontSize: 14,
+    textAlign: 'center',
+    paddingHorizontal: 30,
+    lineHeight: 20,
+  },
+
+  /* Card Container */
+  card: {
+    borderRadius: 32,
+    padding: 24,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.04,
+    shadowRadius: 12,
+    elevation: 2,
+  },
+  fieldLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+    marginBottom: 8,
+    marginTop: 10,
+  },
+  inputWrapper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 52,
+    borderRadius: 20,
+    paddingHorizontal: 16,
+    marginBottom: 6,
+  },
+  inputIcon: {
+    marginRight: 10,
+  },
+  input: {
+    flex: 1,
+    fontSize: 15,
+    height: '100%',
+  },
+  submitButton: {
+    height: 54,
+    borderRadius: 27,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 24,
+    marginBottom: 8,
+  },
+  submitButtonText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: 'bold',
+  },
+  footerRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    marginTop: 24,
+  },
 });

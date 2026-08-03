@@ -1,30 +1,27 @@
-import React, { useState } from 'react';
-import { 
-  View, 
-  Text, 
-  StyleSheet, 
-  TouchableOpacity, 
-  ScrollView, 
-  SafeAreaView, 
-  StatusBar,
-  Switch
-} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter, Stack } from 'expo-router';
 import { useFonts } from 'expo-font';
+import { Stack, useRouter } from 'expo-router';
+import React, { useState } from 'react';
+import {
+  Platform,
+  SafeAreaView,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Switch,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 
-// 1. Import your custom theme hook
 import { useTheme } from '../../context/ThemeContext';
 
 export default function SettingsScreen() {
   const router = useRouter();
-  
-  // 2. Pull all dynamic variables from the global context
   const { isDarkModeEnabled, toggleDarkMode, theme } = useTheme();
 
-  // Keep notifications local since it doesn't affect the app's colors
   const [isNotificationEnabled, setIsNotificationEnabled] = useState(true);
-  const toggleNotification = () => setIsNotificationEnabled(previous => !previous);
+  const toggleNotification = () => setIsNotificationEnabled((prev) => !prev);
 
   const [fontsLoaded] = useFonts({
     'SF-Pro-Regular': require('../../assets/images/fonts/SFPRODISPLAYREGULAR.otf'),
@@ -32,127 +29,180 @@ export default function SettingsScreen() {
   });
 
   if (!fontsLoaded) {
-    return null; 
+    return null;
   }
 
-  return (
-    <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
-      <Stack.Screen options={{ headerShown: false }} /> 
-      <StatusBar barStyle={isDarkModeEnabled ? "light-content" : "dark-content"} />
+  // Dynamic Theme Colors
+  const textColor = theme.text || (isDarkModeEnabled ? '#FFFFFF' : '#2D1F21');
+  const cardBgColor = theme.cardBg || (isDarkModeEnabled ? '#1E1E1E' : '#FFFFFF');
+  const sectionHeaderColor = isDarkModeEnabled ? '#A09095' : '#8A7B80';
+  const subtitleColor = isDarkModeEnabled ? '#B0A0A5' : '#8C7C81';
+  const dividerColor = isDarkModeEnabled ? '#2C2C2C' : '#F5EAEA';
 
-      {/* Top Header */}
+  return (
+    <SafeAreaView style={[styles.container, { backgroundColor: theme.background || (isDarkModeEnabled ? '#121212' : '#FAF2F3') }]}>
+      <Stack.Screen options={{ headerShown: false }} />
+      <StatusBar
+        barStyle={isDarkModeEnabled ? 'light-content' : 'dark-content'}
+        backgroundColor="transparent"
+        translucent={true}
+      />
+
+      {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backButton} onPress={() => router.replace('/Account')}>
-          <Ionicons name="chevron-back" size={32} color={theme.icon} />
+        <TouchableOpacity
+          style={styles.backButton}
+          onPress={() => router.replace('/Account')}
+        >
+          <Ionicons name="chevron-back" size={26} color={textColor} />
         </TouchableOpacity>
-        <Text style={[styles.headerTitle, { color: theme.headerText }]}>Settings</Text>
+        <Text style={[styles.headerTitle, { color: textColor }]}>
+          Settings
+        </Text>
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-        
-        {/* Section 1: Performance and Display */}
-        <View style={[styles.sectionContainer, { backgroundColor: theme.sectionBg }]}>
-          <Text style={[styles.sectionTitle, { color: theme.sectionTitle }]}>Performance and Display</Text>
-          
-          <TouchableOpacity 
-            style={[styles.itemRow, { backgroundColor: theme.itemBg }]} 
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+      >
+        {/* SECTION 1: PREFERENCES */}
+        <Text style={[styles.sectionHeaderTitle, { color: sectionHeaderColor }]}>PREFERENCES</Text>
+        <View style={[styles.cardGroup, { backgroundColor: cardBgColor }]}>
+          {/* Notifications */}
+          <TouchableOpacity
+            style={[styles.itemRow, { borderBottomColor: dividerColor, borderBottomWidth: 1 }]}
             activeOpacity={0.8}
             onPress={toggleNotification}
           >
             <View style={styles.itemLeft}>
-              <Ionicons name="notifications" size={22} color={theme.icon} style={styles.icon} />
-              <Text style={[styles.itemText, { color: theme.text }]}>Notification</Text>
+              <View style={[styles.iconCircle, { backgroundColor: isDarkModeEnabled ? '#3A2B1D' : '#FDF3E7' }]}>
+                <Ionicons name="notifications" size={18} color="#D97B28" />
+              </View>
+              <View style={styles.textContainer}>
+                <Text style={[styles.itemTitle, { color: textColor }]}>
+                  Notifications
+                </Text>
+                <Text style={[styles.itemSubtitle, { color: subtitleColor }]}>Receive reminders and alerts.</Text>
+              </View>
             </View>
             <Switch
               style={{ transform: [{ scale: 0.8 }] }}
-              trackColor={{ false: '#767577', true: theme.isDark ? '#34C759' : '#000000' }}
+              trackColor={{ false: isDarkModeEnabled ? '#444444' : '#E2D5D7', true: '#E07A8B' }}
               thumbColor={'#FFFFFF'}
-              ios_backgroundColor="#767577"
+              ios_backgroundColor={isDarkModeEnabled ? '#444444' : '#E2D5D7'}
               onValueChange={toggleNotification}
               value={isNotificationEnabled}
             />
           </TouchableOpacity>
 
-          <TouchableOpacity 
-            style={[styles.itemRow, { backgroundColor: theme.itemBg }]}
+          {/* Dark Mode */}
+          <TouchableOpacity
+            style={styles.itemRow}
             activeOpacity={0.8}
             onPress={toggleDarkMode}
           >
             <View style={styles.itemLeft}>
-              <Ionicons name={isDarkModeEnabled ? "moon" : "contrast"} size={22} color={theme.icon} style={styles.icon} />
-              <Text style={[styles.itemText, { color: theme.text }]}>Dark Mode</Text>
+              <View style={[styles.iconCircle, { backgroundColor: isDarkModeEnabled ? '#3A321D' : '#FFF7E6' }]}>
+                <Ionicons name="moon" size={18} color="#E5A100" />
+              </View>
+              <View style={styles.textContainer}>
+                <Text style={[styles.itemTitle, { color: textColor }]}>
+                  Dark Mode
+                </Text>
+                <Text style={[styles.itemSubtitle, { color: subtitleColor }]}>Use a darker appearance.</Text>
+              </View>
             </View>
             <Switch
               style={{ transform: [{ scale: 0.8 }] }}
-              trackColor={{ false: '#767577', true: theme.isDark ? '#34C759' : '#000000' }}
+              trackColor={{ false: isDarkModeEnabled ? '#444444' : '#E2D5D7', true: '#E07A8B' }}
               thumbColor={'#FFFFFF'}
-              ios_backgroundColor="#767577"
+              ios_backgroundColor={isDarkModeEnabled ? '#444444' : '#E2D5D7'}
               onValueChange={toggleDarkMode}
               value={isDarkModeEnabled}
             />
           </TouchableOpacity>
         </View>
 
-        {/* Section 2: Information Support */}
-        <View style={[styles.sectionContainer, { backgroundColor: theme.sectionBg }]}>
-          <Text style={[styles.sectionTitle, { color: theme.sectionTitle }]}>Information Support</Text>
-          
-          <TouchableOpacity 
-            style={[styles.itemRow, { backgroundColor: theme.itemBg }]}
+        {/* SECTION 2: SUPPORT & LEGAL */}
+        <Text style={[styles.sectionHeaderTitle, { color: sectionHeaderColor }]}>SUPPORT & LEGAL</Text>
+        <View style={[styles.cardGroup, { backgroundColor: cardBgColor }]}>
+          {/* Privacy Policy */}
+          <TouchableOpacity
+            style={[styles.itemRow, { borderBottomColor: dividerColor, borderBottomWidth: 1 }]}
             onPress={() => router.push('/privacy-policy')}
           >
             <View style={styles.itemLeft}>
-              <Ionicons name="shield-checkmark" size={22} color={theme.icon} style={styles.icon} />
-              <Text style={[styles.itemText, { color: theme.text }]}>Privacy Policy</Text>
+              <View style={[styles.iconCircle, { backgroundColor: isDarkModeEnabled ? '#3A2027' : '#FDEAEF' }]}>
+                <Ionicons name="shield-checkmark-outline" size={18} color="#E57373" />
+              </View>
+              <Text style={[styles.itemTitle, { color: textColor }]}>
+                Privacy Policy
+              </Text>
             </View>
+            <Ionicons name="chevron-forward" size={18} color={isDarkModeEnabled ? '#666666' : '#C8B8BC'} />
           </TouchableOpacity>
 
-          {/* --- NAVIGATION FOR TERMS AND CONDITIONS --- */}
-          <TouchableOpacity 
-            style={[styles.itemRow, { backgroundColor: theme.itemBg }]}
+          {/* Terms & Conditions */}
+          <TouchableOpacity
+            style={[styles.itemRow, { borderBottomColor: dividerColor, borderBottomWidth: 1 }]}
             onPress={() => router.push('/terms-and-conditions')}
           >
             <View style={styles.itemLeft}>
-              <Ionicons name="document-text" size={22} color={theme.icon} style={styles.icon} />
-              <Text style={[styles.itemText, { color: theme.text }]}>Terms and Conditions</Text>
+              <View style={[styles.iconCircle, { backgroundColor: isDarkModeEnabled ? '#2C1B33' : '#F3E8F9' }]}>
+                <Ionicons name="document-text-outline" size={18} color="#8E24AA" />
+              </View>
+              <Text style={[styles.itemTitle, { color: textColor }]}>
+                Terms & Conditions
+              </Text>
             </View>
+            <Ionicons name="chevron-forward" size={18} color={isDarkModeEnabled ? '#666666' : '#C8B8BC'} />
           </TouchableOpacity>
 
-          {/* --- NAVIGATION FOR CONTACT US --- */}
-          <TouchableOpacity 
-            style={[styles.itemRow, { backgroundColor: theme.itemBg }]}
+          {/* Contact Us */}
+          <TouchableOpacity
+            style={[styles.itemRow, { borderBottomColor: dividerColor, borderBottomWidth: 1 }]}
             onPress={() => router.push('/contact-us')}
           >
             <View style={styles.itemLeft}>
-              <Ionicons name="headset" size={22} color={theme.icon} style={styles.icon} />
-              <Text style={[styles.itemText, { color: theme.text }]}>Contact Us</Text>
+              <View style={[styles.iconCircle, { backgroundColor: isDarkModeEnabled ? '#1E3324' : '#E4F4E9' }]}>
+                <Ionicons name="headset-outline" size={18} color="#3B8754" />
+              </View>
+              <Text style={[styles.itemTitle, { color: textColor }]}>
+                Contact Us
+              </Text>
             </View>
+            <Ionicons name="chevron-forward" size={18} color={isDarkModeEnabled ? '#666666' : '#C8B8BC'} />
           </TouchableOpacity>
 
-          {/* --- UPDATED NAVIGATION FOR FEEDBACK --- */}
-          <TouchableOpacity 
-            style={[styles.itemRow, { backgroundColor: theme.itemBg }]}
+          {/* Feedback */}
+          <TouchableOpacity
+            style={styles.itemRow}
             onPress={() => router.push('/feedback')}
           >
             <View style={styles.itemLeft}>
-              <Ionicons name="chatbox-ellipses" size={22} color={theme.icon} style={styles.icon} />
-              <Text style={[styles.itemText, { color: theme.text }]}>Feedback</Text>
+              <View style={[styles.iconCircle, { backgroundColor: isDarkModeEnabled ? '#332422' : '#F7EBE8' }]}>
+                <Ionicons name="chatbox-ellipses-outline" size={18} color="#8C564B" />
+              </View>
+              <Text style={[styles.itemTitle, { color: textColor }]}>
+                Feedback
+              </Text>
             </View>
+            <Ionicons name="chevron-forward" size={18} color={isDarkModeEnabled ? '#666666' : '#C8B8BC'} />
           </TouchableOpacity>
         </View>
 
-        {/* Section 3: Account Management */}
-        <View style={[styles.sectionContainer, { backgroundColor: theme.sectionBg }]}>
-          <Text style={[styles.sectionTitle, { color: theme.sectionTitle }]}>Account Management</Text>
-          
-          <TouchableOpacity style={[styles.itemRow, { backgroundColor: theme.itemBg }]}>
+        {/* SECTION 3: ACCOUNT */}
+        <Text style={[styles.sectionHeaderTitle, { color: sectionHeaderColor }]}>ACCOUNT</Text>
+        <View style={[styles.cardGroup, { backgroundColor: cardBgColor }]}>
+          <TouchableOpacity style={styles.itemRow}>
             <View style={styles.itemLeft}>
-              <Ionicons name="trash" size={22} color="#FF3B30" style={styles.icon} />
-              <Text style={[styles.itemText, { color: '#FF3B30' }]}>Delete Account</Text>
+              <View style={[styles.iconCircle, { backgroundColor: isDarkModeEnabled ? '#3A2027' : '#FDEAEF' }]}>
+                <Ionicons name="trash-outline" size={18} color="#FF5252" />
+              </View>
+              <Text style={[styles.itemTitle, { color: '#FF5252' }]}>Delete Account</Text>
             </View>
           </TouchableOpacity>
         </View>
-
       </ScrollView>
     </SafeAreaView>
   );
@@ -161,54 +211,76 @@ export default function SettingsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 20,
-    paddingTop: 15,
-    marginBottom: 20,
+    paddingTop: 10,
+    marginBottom: 15,
   },
   backButton: {
-    marginRight: 10,
+    padding: 4,
+    marginRight: 6,
+    marginLeft: -4,
   },
   headerTitle: {
     fontFamily: 'SF-Pro-Bold',
-    fontSize: 28,
+    fontSize: 24,
+    letterSpacing: -0.5,
   },
   scrollContent: {
-    paddingHorizontal: 25,
-    paddingBottom: 40,
+    paddingHorizontal: 20,
+    paddingBottom: 60,
   },
-  sectionContainer: {
-    borderRadius: 24, 
-    padding: 16,
-    marginBottom: 20,
-  },
-  sectionTitle: {
+  sectionHeaderTitle: {
     fontFamily: 'SF-Pro-Bold',
-    fontSize: 14,
-    marginBottom: 16,
-    marginLeft: 5,
+    fontSize: 12,
+    letterSpacing: 0.8,
+    marginBottom: 8,
+    marginLeft: 4,
+  },
+  cardGroup: {
+    borderRadius: 20,
+    marginBottom: 24,
+    overflow: 'hidden',
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOpacity: 0.05,
+    shadowOffset: { width: 0, height: 4 },
+    shadowRadius: 10,
   },
   itemRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    borderRadius: 16, 
     paddingVertical: 14,
-    paddingHorizontal: 15,
-    marginBottom: 10,
+    paddingHorizontal: 16,
   },
   itemLeft: {
     flexDirection: 'row',
     alignItems: 'center',
+    flex: 1,
   },
-  icon: {
-    marginRight: 15,
+  iconCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 14,
   },
-  itemText: {
+  textContainer: {
+    flex: 1,
+  },
+  itemTitle: {
     fontFamily: 'SF-Pro-Bold',
-    fontSize: 18,
+    fontSize: 15,
+  },
+  itemSubtitle: {
+    fontFamily: 'SF-Pro-Regular',
+    fontSize: 12,
+    marginTop: 2,
   },
 });
