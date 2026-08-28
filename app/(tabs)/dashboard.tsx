@@ -11,6 +11,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { WebView } from 'react-native-webview';
 import { useTemp } from '../../context/TempContext';
 import { useTheme } from '../../context/ThemeContext';
 import { auth } from '../../firebaseConfig';
@@ -31,6 +32,62 @@ const notificationsData = [
   { id: 3, name: 'Storage', action: 'Storage Cleaned', time: '09:00 am', isNew: false },
 ];
 
+// HTML generator for webview streaming matching Livefeed logic
+const getStreamHtml = (ipAddress: string, streamPort: number) => {
+  const streamUrl = `http://${ipAddress}:${streamPort}/stream`;
+  const captureUrl = `http://${ipAddress}:${streamPort}/capture`;
+
+  return `
+    <!DOCTYPE html>
+    <html>
+      <head>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+        <style>
+          * { margin: 0; padding: 0; background-color: #000; overflow: hidden; }
+          body, html { width: 100%; height: 100%; display: flex; justify-content: center; align-items: center; }
+          img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        </style>
+      </head>
+      <body>
+        <img id="streamView" src="${streamUrl}" />
+        <script>
+          const img = document.getElementById('streamView');
+          let isFallbackActive = false;
+
+          function triggerFallback() {
+            if (isFallbackActive) return;
+            isFallbackActive = true;
+            
+            function pollFrame() {
+              const nextImg = new Image();
+              nextImg.onload = function() {
+                img.src = this.src;
+                setTimeout(pollFrame, 50);
+              };
+              nextImg.onerror = function() {
+                setTimeout(pollFrame, 500);
+              };
+              nextImg.src = "${captureUrl}?" + new Date().getTime();
+            }
+            pollFrame();
+          }
+
+          const loadTimeout = setTimeout(() => {
+            if (!img.complete || img.naturalWidth === 0) {
+              triggerFallback();
+            }
+          }, 2500);
+
+          img.onerror = function() {
+            clearTimeout(loadTimeout);
+            triggerFallback();
+          };
+        </script>
+      </body>
+    </html>
+  `;
+};
+
 export default function Dashboard() {
   const { theme, isDarkModeEnabled } = useTheme();
   const { currentTemp } = useTemp();
@@ -45,16 +102,16 @@ export default function Dashboard() {
     id: 'farrowing',
     title: 'Farrowing Area',
     penId: 'Pen 01',
-    ipAddress: '192.168.1.100', // <-- Replace with your Farrowing ESP32 IP
-    streamPort: 81,
+    ipAddress: '192.168.1.179', // Matched with LiveFeed Screen IP
+    streamPort: 80,
   };
 
   const broodingConfig: CameraConfig = {
     id: 'brooding',
     title: 'Brooding Area',
     penId: 'Pen 02',
-    ipAddress: '192.168.1.101', // <-- Replace with your Brooding ESP32 IP
-    streamPort: 81,
+    ipAddress: '192.168.1.101', // Matched with LiveFeed Screen IP
+    streamPort: 80,
   };
 
   useFocusEffect(
@@ -235,14 +292,12 @@ export default function Dashboard() {
         {/* Farrowing Area Dynamic Camera Feed */}
         <DashboardCameraCard
           config={farrowingConfig}
-          placeholderImage={require('./Pictures/littlepigs.jpg')}
           onPress={() => router.replace('/(tabs)/LiveFeed')}
         />
 
         {/* Brooding Area Dynamic Camera Feed */}
         <DashboardCameraCard
           config={broodingConfig}
-          placeholderImage={require('./Pictures/littlepigs.jpg')}
           onPress={() => router.replace('/(tabs)/LiveFeed')}
         />
 
@@ -280,19 +335,17 @@ export default function Dashboard() {
   );
 }
 
-// Sub-component for Dashboard Live Feeds matching Livefeed logic
+// Sub-component for Dashboard Live Feeds using WebView engine matching LiveFeedScreen
 interface DashboardCameraCardProps {
   config: CameraConfig;
-  placeholderImage: any;
   onPress: () => void;
 }
 
-function DashboardCameraCard({ config, placeholderImage, onPress }: DashboardCameraCardProps) {
-  const { title, penId, ipAddress, streamPort = 81 } = config;
+function DashboardCameraCard({ config, onPress }: DashboardCameraCardProps) {
+  const { title, ipAddress, streamPort = 80 } = config;
   const [status, setStatus] = useState<CameraStatus>('connecting');
 
-  const streamUrl = `http://${ipAddress}:${streamPort}/stream`;
-  const pingUrl = `http://${ipAddress}`;
+  const pingUrl = `http://${ipAddress}:${streamPort}`;
 
   const checkCameraConnection = useCallback(async () => {
     setStatus((prev) => (prev === 'offline' ? 'connecting' : prev));
@@ -332,10 +385,17 @@ function DashboardCameraCard({ config, placeholderImage, onPress }: DashboardCam
   return (
     <TouchableOpacity style={styles.cameraCard} activeOpacity={0.9} onPress={onPress}>
       {status === 'online' && (
-        <Image
-          source={{ uri: streamUrl }}
-          style={styles.cameraImage}
-          defaultSource={placeholderImage}
+        <WebView
+          source={{ html: getStreamHtml(ipAddress, streamPort) }}
+          style={styles.cameraWebView}
+          scrollEnabled={false}
+          originWhitelist={['*']}
+          javaScriptEnabled={true}
+          domStorageEnabled={true}
+          allowingReadAccessToURL="*"
+          mixedContentMode="always"
+          allowsInlineMediaPlayback={true}
+          onError={() => setStatus('offline')}
         />
       )}
 
@@ -354,7 +414,7 @@ function DashboardCameraCard({ config, placeholderImage, onPress }: DashboardCam
         </View>
       )}
 
-      <View style={styles.badge}>
+      <View style={styles.badge} pointerEvents="none">
         <Text style={styles.badgeText}>{title}</Text>
       </View>
     </TouchableOpacity>
@@ -362,9 +422,6 @@ function DashboardCameraCard({ config, placeholderImage, onPress }: DashboardCam
 }
 
 const styles = StyleSheet.create({
-  // ==========================================
-  // 1. LAYOUT & CONTAINER STYLES
-  // ==========================================
   scrollContent: {
     padding: 20,
     paddingTop: 50,
@@ -379,10 +436,6 @@ const styles = StyleSheet.create({
     letterSpacing: 1.2,
     marginBottom: 14,
   },
-
-  // ==========================================
-  // 2. HEADER & LOGO STYLES
-  // ==========================================
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -433,10 +486,6 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: 'bold',
   },
-
-  // ==========================================
-  // 3. NOTIFICATIONS DROPDOWN
-  // ==========================================
   dropdownContainer: {
     position: 'absolute',
     top: 58,
@@ -537,10 +586,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
   },
-
-  // ==========================================
-  // 4. REMINDER CARD STYLES
-  // ==========================================
   reminderCard: {
     borderRadius: 28,
     padding: 20,
@@ -602,10 +647,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '800',
   },
-
-  // ==========================================
-  // 5. CAMERA & PEN OVERVIEW CARDS
-  // ==========================================
   cameraCard: {
     position: 'relative',
     height: 160,
@@ -614,10 +655,10 @@ const styles = StyleSheet.create({
     marginBottom: 18,
     backgroundColor: '#000000',
   },
-  cameraImage: {
+  cameraWebView: {
     width: '100%',
     height: '100%',
-    resizeMode: 'cover',
+    backgroundColor: '#000000',
   },
   badge: {
     position: 'absolute',
@@ -662,10 +703,6 @@ const styles = StyleSheet.create({
     color: '#B0B0B0', 
     textAlign: 'center',
   },
-
-  // ==========================================
-  // 6. REAL-TIME TEMPERATURE CARD
-  // ==========================================
   tempCard: {
     position: 'relative',
     flexDirection: 'row',

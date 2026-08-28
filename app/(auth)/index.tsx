@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import * as AuthSession from "expo-auth-session";
+import * as AuthSession from 'expo-auth-session';
 import * as Google from 'expo-auth-session/providers/google';
 import { useFonts } from 'expo-font';
 import { useRouter } from 'expo-router';
@@ -37,26 +37,34 @@ export default function LoginScreen() {
     'SF-Pro-Bold': require('../../assets/images/fonts/SFPRODISPLAYBOLD.otf'),
   });
 
+  // Explicitly set redirectUri for Expo Go testing
   const redirectUri = AuthSession.makeRedirectUri({
-    native: 'jgmsense://redirect',
+    scheme: 'jgmsense', // Ensure this scheme matches the "scheme" in app.json
   });
 
-  const [request, response, promptAsync] = Google.useAuthRequest({
+  const [request, response, promptAsync] = Google.useIdTokenAuthRequest({
     webClientId: '864904306291-arr0d17ls2s1j1qnnl195gr9mkvtvg4m.apps.googleusercontent.com',
-    iosClientId: '864904306291-arr0d17ls2s1j1qnnl195gr9mkvtvg4m.apps.googleusercontent.com',
     androidClientId: '864904306291-5um28d2fkv94uuh7susu7otvv6cpppif.apps.googleusercontent.com',
+    iosClientId: '864904306291-ecjj0a3v214m00a5814571j23577312.apps.googleusercontent.com',
     redirectUri,
-    responseType: 'id_token',
-    scopes: ['profile', 'email'],
   });
 
   useEffect(() => {
     if (response?.type === 'success') {
-      const { id_token } = response.params;
-      const credential = GoogleAuthProvider.credential(id_token);
-      signInWithCredential(auth, credential)
-        .then(() => router.replace('/(tabs)/dashboard'))
-        .catch((error) => Alert.alert("Google Sign-In Error", error.message));
+      const idToken = response.params?.id_token || response.authentication?.idToken;
+
+      if (idToken) {
+        const credential = GoogleAuthProvider.credential(idToken);
+        signInWithCredential(auth, credential)
+          .then(() => {
+            router.replace('/(tabs)/dashboard');
+          })
+          .catch((error) => {
+            Alert.alert("Google Sign-In Error", error.message);
+          });
+      } else {
+        Alert.alert("Authentication Failed", "No ID token received.");
+      }
     }
   }, [response, router]);
 
@@ -90,7 +98,6 @@ export default function LoginScreen() {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          {/* Top Logo & Title Section */}
           <View style={styles.topSection}>
             <Image 
               source={require('./JGMLogo.png')} 
@@ -103,9 +110,7 @@ export default function LoginScreen() {
             </Text>
           </View>
 
-          {/* Center Card */}
           <View style={styles.cardContainer}>
-            {/* Email Input */}
             <Text style={styles.inputLabel}>EMAIL ADDRESS</Text>
             <TextInput
               style={styles.input}
@@ -117,7 +122,6 @@ export default function LoginScreen() {
               onChangeText={setEmail}
             />
 
-            {/* Password Input */}
             <Text style={styles.inputLabel}>PASSWORD</Text>
             <View style={styles.passwordContainer}>
               <TextInput
@@ -140,7 +144,6 @@ export default function LoginScreen() {
               </TouchableOpacity>
             </View>
 
-            {/* Forgot Password */}
             <TouchableOpacity
               style={styles.forgotBtn}
               onPress={() => router.push('/(auth)/ForgotPassword' as any)}
@@ -148,7 +151,6 @@ export default function LoginScreen() {
               <Text style={styles.forgotText}>Forgot Password?</Text>
             </TouchableOpacity>
 
-            {/* Sign In Button */}
             <TouchableOpacity
               style={styles.signInButton}
               onPress={handleLogin}
@@ -157,20 +159,18 @@ export default function LoginScreen() {
               <Text style={styles.signInButtonText}>Sign In</Text>
             </TouchableOpacity>
 
-            {/* OR Divider */}
             <View style={styles.dividerRow}>
               <View style={styles.line} />
               <Text style={styles.orText}>OR</Text>
               <View style={styles.line} />
             </View>
 
-            {/* Google Button */}
             <TouchableOpacity
               style={styles.googleButton}
               disabled={!request}
               activeOpacity={0.8}
               onPress={() => {
-                promptAsync({ showInRecents: true });
+                promptAsync();
               }}
             >
               <Image
@@ -181,7 +181,6 @@ export default function LoginScreen() {
             </TouchableOpacity>
           </View>
 
-          {/* Footer Signup Link */}
           <View style={styles.signupRow}>
             <Text style={styles.noAccountText}>{"Don't have an account? "}</Text>
             <TouchableOpacity onPress={() => router.push('/(auth)/Registration')}>
@@ -195,163 +194,29 @@ export default function LoginScreen() {
 }
 
 const styles = StyleSheet.create({
-  mainContainer: {
-    flex: 1,
-    backgroundColor: '#FDF0F0',
-  },
-  scrollContent: {
-    flexGrow: 1,
-    paddingHorizontal: 24,
-    paddingTop: 60,
-    paddingBottom: 40,
-    justifyContent: 'center',
-  },
-  topSection: {
-    alignItems: 'center',
-    marginBottom: 20,
-  },
-  logoImage: {
-    width: 110,
-    height: 110,
-    marginBottom: 12,
-  },
-  welcomeText: {
-    fontFamily: 'SF-Pro-Bold',
-    fontSize: 26,
-    color: '#2D1F21',
-    marginBottom: 8,
-    textAlign: 'center',
-  },
-  subText: {
-    fontFamily: 'SF-Pro-Regular',
-    fontSize: 14,
-    color: '#8E7C80',
-    textAlign: 'center',
-    lineHeight: 20,
-  },
-  cardContainer: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 28,
-    padding: 24,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.03,
-    shadowRadius: 12,
-    elevation: 3,
-  },
-  inputLabel: {
-    fontFamily: 'SF-Pro-Bold',
-    fontSize: 11,
-    color: '#8E7C80',
-    letterSpacing: 0.8,
-    marginBottom: 8,
-  },
-  input: {
-    fontFamily: 'SF-Pro-Regular',
-    backgroundColor: '#F9F5F5',
-    height: 52,
-    borderRadius: 16,
-    paddingHorizontal: 16,
-    fontSize: 15,
-    color: '#2D1F21',
-    marginBottom: 16,
-  },
-  passwordContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#F9F5F5',
-    height: 52,
-    borderRadius: 16,
-    paddingHorizontal: 16,
-    marginBottom: 8,
-  },
-  passwordInput: {
-    fontFamily: 'SF-Pro-Regular',
-    flex: 1,
-    height: '100%',
-    fontSize: 15,
-    color: '#2D1F21',
-  },
-  eyeIcon: {
-    padding: 4,
-  },
-  forgotBtn: {
-    alignSelf: 'flex-end',
-    marginBottom: 20,
-  },
-  forgotText: {
-    fontFamily: 'SF-Pro-Bold',
-    fontSize: 13,
-    color: '#C27581',
-  },
-  signInButton: {
-    backgroundColor: '#D98A95',
-    height: 54,
-    borderRadius: 27,
-    justifyContent: 'center',
-    alignItems: 'center',
-    shadowColor: '#D98A95',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 3,
-  },
-  signInButtonText: {
-    fontFamily: 'SF-Pro-Bold',
-    color: '#FFFFFF',
-    fontSize: 16,
-  },
-  dividerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginVertical: 20,
-  },
-  line: {
-    flex: 1,
-    height: 1,
-    backgroundColor: '#F0E6E7',
-  },
-  orText: {
-    fontFamily: 'SF-Pro-Bold',
-    marginHorizontal: 12,
-    color: '#C4B4B7',
-    fontSize: 11,
-    letterSpacing: 0.8,
-  },
-  googleButton: {
-    flexDirection: 'row',
-    backgroundColor: '#FFFFFF',
-    height: 52,
-    borderRadius: 26,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#EFE6E7',
-  },
-  googleIcon: {
-    width: 20,
-    height: 20,
-    marginRight: 10,
-    resizeMode: 'contain',
-  },
-  googleButtonText: {
-    fontFamily: 'SF-Pro-Bold',
-    color: '#2D1F21',
-    fontSize: 15,
-  },
-  signupRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    marginTop: 28,
-  },
-  noAccountText: {
-    fontFamily: 'SF-Pro-Regular',
-    color: '#8E7C80',
-    fontSize: 14,
-  },
-  signupText: {
-    fontFamily: 'SF-Pro-Bold',
-    color: '#C27581',
-    fontSize: 14,
-  },
+  mainContainer: { flex: 1, backgroundColor: '#FDF0F0' },
+  scrollContent: { flexGrow: 1, paddingHorizontal: 24, paddingTop: 60, paddingBottom: 40, justifyContent: 'center' },
+  topSection: { alignItems: 'center', marginBottom: 20 },
+  logoImage: { width: 110, height: 110, marginBottom: 12 },
+  welcomeText: { fontFamily: 'SF-Pro-Bold', fontSize: 26, color: '#2D1F21', marginBottom: 8, textAlign: 'center' },
+  subText: { fontFamily: 'SF-Pro-Regular', fontSize: 14, color: '#8E7C80', textAlign: 'center', lineHeight: 20 },
+  cardContainer: { backgroundColor: '#FFFFFF', borderRadius: 28, padding: 24, elevation: 3 },
+  inputLabel: { fontFamily: 'SF-Pro-Bold', fontSize: 11, color: '#8E7C80', letterSpacing: 0.8, marginBottom: 8 },
+  input: { fontFamily: 'SF-Pro-Regular', backgroundColor: '#F9F5F5', height: 52, borderRadius: 16, paddingHorizontal: 16, fontSize: 15, color: '#2D1F21', marginBottom: 16 },
+  passwordContainer: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#F9F5F5', height: 52, borderRadius: 16, paddingHorizontal: 16, marginBottom: 8 },
+  passwordInput: { fontFamily: 'SF-Pro-Regular', flex: 1, height: '100%', fontSize: 15, color: '#2D1F21' },
+  eyeIcon: { padding: 4 },
+  forgotBtn: { alignSelf: 'flex-end', marginBottom: 20 },
+  forgotText: { fontFamily: 'SF-Pro-Bold', fontSize: 13, color: '#C27581' },
+  signInButton: { backgroundColor: '#D98A95', height: 54, borderRadius: 27, justifyContent: 'center', alignItems: 'center', elevation: 3 },
+  signInButtonText: { fontFamily: 'SF-Pro-Bold', color: '#FFFFFF', fontSize: 16 },
+  dividerRow: { flexDirection: 'row', alignItems: 'center', marginVertical: 20 },
+  line: { flex: 1, height: 1, backgroundColor: '#F0E6E7' },
+  orText: { fontFamily: 'SF-Pro-Bold', marginHorizontal: 12, color: '#C4B4B7', fontSize: 11, letterSpacing: 0.8 },
+  googleButton: { flexDirection: 'row', backgroundColor: '#FFFFFF', height: 52, borderRadius: 26, justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: '#EFE6E7' },
+  googleIcon: { width: 20, height: 20, marginRight: 10, resizeMode: 'contain' },
+  googleButtonText: { fontFamily: 'SF-Pro-Bold', color: '#2D1F21', fontSize: 15 },
+  signupRow: { flexDirection: 'row', justifyContent: 'center', marginTop: 28 },
+  noAccountText: { fontFamily: 'SF-Pro-Regular', color: '#8E7C80', fontSize: 14 },
+  signupText: { fontFamily: 'SF-Pro-Bold', color: '#C27581', fontSize: 14 },
 });

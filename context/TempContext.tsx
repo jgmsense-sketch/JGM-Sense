@@ -1,38 +1,70 @@
-import React, { createContext, ReactNode, useContext, useState } from 'react';
+import { onValue, ref, set } from 'firebase/database';
+import React, { createContext, ReactNode, useContext, useEffect, useState } from 'react';
+import { rtdb } from '../firebaseConfig';
 
-// 1. Define the shape of our context data
+// 1. Define the shape of our context data with Firebase properties
 type TempContextType = {
-  currentTemp: number;
-  updateTemperature: (temp: number) => void;
+  currentTemp: number | null;
+  humidity: number | null;
+  targetTemp: number | null;
+  updateTemperature: (newTarget: number) => Promise<void>;
 };
 
 // 2. Create the context with a default of undefined
 const TempContext = createContext<TempContextType | undefined>(undefined);
 
-// 3. The Provider component
+// 3. The Provider component (kept as TemperatureProvider to match your app root)
 export const TemperatureProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  // Initializing with 32 as a baseline for your monitoring system
-  const [currentTemp, setCurrentTemp] = useState<number>(32);
+  const [currentTemp, setCurrentTemp] = useState<number | null>(null);
+  const [humidity, setHumidity] = useState<number | null>(null);
+  const [targetTemp, setTargetTemp] = useState<number | null>(32);
 
-  const updateTemperature = (temp: number) => {
-    // Optional: Add logic to prevent unrealistic readings (e.g., -50 or 100)
-    setCurrentTemp(temp);
+  useEffect(() => {
+    // Listens to your Realtime Database node
+    const sensorRef = ref(rtdb, 'sensors/farrowing');
+
+    const unsubscribe = onValue(
+      sensorRef,
+      (snapshot) => {
+        if (snapshot.exists()) {
+          const data = snapshot.val();
+          setCurrentTemp(data.currentTemp !== undefined ? Number(data.currentTemp) : null);
+          setHumidity(data.humidity !== undefined ? Number(data.humidity) : null);
+          setTargetTemp(data.targetTemp !== undefined ? Number(data.targetTemp) : 32);
+        }
+      },
+      (error) => {
+        console.error('Firebase DB Error:', error);
+      }
+    );
+
+    return () => unsubscribe();
+  }, []);
+
+  // Updates the target temperature directly in Firebase
+  const updateTemperature = async (newTarget: number) => {
+    try {
+      const targetRef = ref(rtdb, 'sensors/farrowing/targetTemp');
+      await set(targetRef, newTarget);
+    } catch (error) {
+      console.error('Error updating temperature in Firebase:', error);
+    }
   };
 
   return (
-    <TempContext.Provider value={{ currentTemp, updateTemperature }}>
+    <TempContext.Provider value={{ currentTemp, humidity, targetTemp, updateTemperature }}>
       {children}
     </TempContext.Provider>
   );
 };
 
-// 4. Renamed hook to useTemp to match your Notification.tsx import
+// 4. Custom hook to consume the context
 export const useTemp = () => {
   const context = useContext(TempContext);
-  
+
   if (context === undefined) {
     throw new Error('useTemp must be used within a TemperatureProvider');
   }
-  
+
   return context;
 };

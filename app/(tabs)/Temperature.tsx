@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   SafeAreaView,
@@ -16,14 +16,43 @@ import { useTheme } from '../../context/ThemeContext';
 
 export default function TemperatureScreen() {
   const { theme } = useTheme();
-  const { currentTemp, updateTemperature } = useTemp();
+  // Extracted targetTemp and humidity from useTemp context
+  const { currentTemp, humidity, targetTemp: initialTarget, updateTemperature } = useTemp();
 
-  const [targetTemp, setTargetTemp] = useState(32);
-  const [savedTargetTemp, setSavedTargetTemp] = useState(32);
+  const [targetTemp, setTargetTemp] = useState<number>(initialTarget ?? 32);
+  const [savedTargetTemp, setSavedTargetTemp] = useState<number>(initialTarget ?? 32);
   const [isUpdating, setIsUpdating] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [lastUpdated, setLastUpdated] = useState<string>('Just now');
+
+  // Sync state if initialTarget is fetched after component mounts
+  useEffect(() => {
+    if (initialTarget !== undefined && initialTarget !== null) {
+      setTargetTemp(initialTarget);
+      setSavedTargetTemp(initialTarget);
+    }
+  }, [initialTarget]);
+
+  // Track the last time a valid temperature reading was received from Firebase
+  useEffect(() => {
+    if (currentTemp !== null && currentTemp !== undefined) {
+      const now = new Date();
+      const timeString = now.toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      setLastUpdated(`Last Updated: ${timeString}`);
+    }
+  }, [currentTemp]);
 
   const hasChanges = targetTemp !== savedTargetTemp;
+
+  // Calculate required lamp boost based on realtime currentTemp vs target
+  const heatNeeded = useMemo(() => {
+    if (currentTemp === null || currentTemp === undefined) return 0;
+    const diff = targetTemp - currentTemp;
+    return diff > 0 ? Number(diff.toFixed(1)) : 0;
+  }, [currentTemp, targetTemp]);
 
   const statusConfig = useMemo(() => {
     if (currentTemp === null || currentTemp === undefined) {
@@ -31,19 +60,27 @@ export default function TemperatureScreen() {
         label: 'Offline',
         gradient: ['#C2B9BD', '#948A8E'] as const,
         dotColor: '#F2EEEE',
-        humidity: '--%',
+        humidityDisplay: '--%',
         tempDisplay: '--°C',
         updatedText: 'Sensor offline',
+        isOnline: false,
       };
     }
+
+    const formattedTemp =
+      typeof currentTemp === 'number' ? currentTemp.toFixed(1) : currentTemp;
+    
+    const formattedHumidity = humidity !== null && humidity !== undefined ? `${humidity}%` : '--%';
+
     if (currentTemp <= 26) {
       return {
-        label: 'Cooling',
+        label: 'Cooling Needed',
         gradient: ['#7FB8FC', '#2F6FED'] as const,
         dotColor: '#EAF3FF',
-        humidity: '60%',
-        tempDisplay: `${currentTemp}°C`,
-        updatedText: 'Last Updated: 10:42 AM',
+        humidityDisplay: formattedHumidity,
+        tempDisplay: `${formattedTemp}°C`,
+        updatedText: lastUpdated,
+        isOnline: true,
       };
     }
     if (currentTemp <= 37) {
@@ -51,30 +88,33 @@ export default function TemperatureScreen() {
         label: 'Optimal',
         gradient: ['#7FD8A3', '#3FA66E'] as const,
         dotColor: '#EAFFF2',
-        humidity: '65%',
-        tempDisplay: `${currentTemp}°C`,
-        updatedText: 'Last Updated: 10:42 AM',
+        humidityDisplay: formattedHumidity,
+        tempDisplay: `${formattedTemp}°C`,
+        updatedText: lastUpdated,
+        isOnline: true,
       };
     }
     if (currentTemp <= 38) {
       return {
-        label: 'Warning',
+        label: 'Warning High',
         gradient: ['#FFCF6B', '#F2994A'] as const,
         dotColor: '#FFF6E6',
-        humidity: '58%',
-        tempDisplay: `${currentTemp}°C`,
-        updatedText: 'Last Updated: 10:42 AM',
+        humidityDisplay: formattedHumidity,
+        tempDisplay: `${formattedTemp}°C`,
+        updatedText: lastUpdated,
+        isOnline: true,
       };
     }
     return {
       label: 'Critical',
       gradient: ['#FF8F6B', '#D43C4A'] as const,
       dotColor: '#FFECEC',
-      humidity: '71%',
-      tempDisplay: `${currentTemp}°C`,
-      updatedText: 'Last Updated: 10:42 AM',
+      humidityDisplay: formattedHumidity,
+      tempDisplay: `${formattedTemp}°C`,
+      updatedText: lastUpdated,
+      isOnline: true,
     };
-  }, [currentTemp]);
+  }, [currentTemp, humidity, lastUpdated]);
 
   const handleAdjust = (type: 'up' | 'down') => {
     setTargetTemp((prev) => (type === 'up' ? prev + 1 : prev - 1));
@@ -84,20 +124,22 @@ export default function TemperatureScreen() {
     setTargetTemp(savedTargetTemp);
   };
 
-  const confirmOverride = () => {
+  const confirmOverride = async () => {
     if (!hasChanges || isUpdating) return;
     setIsUpdating(true);
 
-    setTimeout(() => {
-      setIsUpdating(false);
+    try {
+      await updateTemperature(targetTemp);
       setSavedTargetTemp(targetTemp);
-      updateTemperature(targetTemp);
-
-      setToastMessage(`Target updated to ${targetTemp}°C`);
+      setToastMessage(`Target calibrated to ${targetTemp}°C`);
+    } catch (error) {
+      setToastMessage(`Failed to update target temperature`);
+    } finally {
+      setIsUpdating(false);
       setTimeout(() => {
         setToastMessage(null);
       }, 2500);
-    }, 900);
+    }
   };
 
   const statusBarStyle = theme.isDark ? 'light-content' : 'dark-content';
@@ -113,8 +155,8 @@ export default function TemperatureScreen() {
         <Text style={[styles.title, { color: theme.headerText }]}>Temperature</Text>
 
         {/* Current Area Selector */}
-        <TouchableOpacity 
-          style={[styles.areaSelector, { backgroundColor: theme.itemBg || '#FFF' }]} 
+        <TouchableOpacity
+          style={[styles.areaSelector, { backgroundColor: theme.itemBg || '#FFF' }]}
           activeOpacity={0.8}
         >
           <View style={styles.areaLeft}>
@@ -129,14 +171,14 @@ export default function TemperatureScreen() {
           <Ionicons name="chevron-down" size={16} color="#8E8E93" />
         </TouchableOpacity>
 
-        {/* Hero Card */}
+        {/* Hero Card - Live Ambient Temperature */}
         <LinearGradient
           colors={statusConfig.gradient}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={styles.heroCard}
         >
-          <Text style={styles.heroLabel}>CURRENT TEMPERATURE</Text>
+          <Text style={styles.heroLabel}>REALTIME AMBIENT TEMP</Text>
           <Text style={styles.heroValue}>{statusConfig.tempDisplay}</Text>
 
           <View style={styles.statusBadge}>
@@ -148,15 +190,15 @@ export default function TemperatureScreen() {
 
           <View style={styles.heroSubRow}>
             <Ionicons name="water" size={14} color="#FFF" style={{ marginRight: 4 }} />
-            <Text style={styles.heroSubText}>Humidity {statusConfig.humidity}</Text>
+            <Text style={styles.heroSubText}>Humidity {statusConfig.humidityDisplay}</Text>
           </View>
           <Text style={styles.heroUpdated}>{statusConfig.updatedText}</Text>
         </LinearGradient>
 
-        {/* Manual Override Section */}
-        <Text style={[styles.sectionLabel, { color: theme.text }]}>MANUAL OVERRIDE</Text>
+        {/* Manual Override & Lamp Calibration */}
+        <Text style={[styles.sectionLabel, { color: theme.text }]}>BROODING LAMP CALIBRATION</Text>
         <View style={[styles.overrideCard, { backgroundColor: theme.itemBg }]}>
-          <Text style={[styles.overrideTitle, { color: theme.text }]}>Adjust Target Temperature</Text>
+          <Text style={[styles.overrideTitle, { color: theme.text }]}>Target Maintain Temperature</Text>
 
           <View style={styles.controlsRow}>
             <TouchableOpacity
@@ -168,7 +210,7 @@ export default function TemperatureScreen() {
             </TouchableOpacity>
 
             <View style={styles.targetCenter}>
-              <Text style={styles.targetCaption}>TARGET TEMPERATURE</Text>
+              <Text style={styles.targetCaption}>TARGET MAINTAIN</Text>
               <Text style={[styles.targetValue, { color: theme.text }]}>{targetTemp}°C</Text>
             </View>
 
@@ -179,6 +221,14 @@ export default function TemperatureScreen() {
             >
               <Ionicons name="add" size={24} color="#FF6B81" />
             </TouchableOpacity>
+          </View>
+
+          {/* Realtime Heat Calculation Banner */}
+          <View style={styles.heatBadgeContainer}>
+            <Ionicons name="flame" size={16} color="#FF6B81" style={{ marginRight: 6 }} />
+            <Text style={styles.heatBadgeText}>
+              Lamp Boost Required: <Text style={styles.heatBadgeValue}>+{heatNeeded}°C</Text>
+            </Text>
           </View>
         </View>
 
@@ -207,10 +257,10 @@ export default function TemperatureScreen() {
               {isUpdating ? (
                 <View style={styles.loadingRow}>
                   <ActivityIndicator size="small" color="#FFF" style={{ marginRight: 8 }} />
-                  <Text style={styles.btnConfirmText}>Updating</Text>
+                  <Text style={styles.btnConfirmText}>Calibrating...</Text>
                 </View>
               ) : (
-                <Text style={styles.btnConfirmText}>Confirm Change</Text>
+                <Text style={styles.btnConfirmText}>Confirm Target</Text>
               )}
             </LinearGradient>
           </TouchableOpacity>
@@ -232,31 +282,38 @@ export default function TemperatureScreen() {
           <View style={styles.infoRow}>
             <View style={styles.infoLeft}>
               <View style={styles.infoIcon}>
+                <Ionicons name="bulb" size={14} color="#FF6B81" />
+              </View>
+              <Text style={[styles.infoLabel, { color: theme.text }]}>Lamp Heat Boost</Text>
+            </View>
+            <Text style={[styles.infoValue, { color: '#FF6B81' }]}>+{heatNeeded}°C</Text>
+          </View>
+
+          <View style={styles.infoRow}>
+            <View style={styles.infoLeft}>
+              <View style={styles.infoIcon}>
                 <Ionicons name="shield-checkmark" size={14} color="#FF6B81" />
               </View>
               <Text style={[styles.infoLabel, { color: theme.text }]}>Safe Range</Text>
             </View>
-            <Text style={[styles.infoValue, { color: theme.text }]}>31°C – 35°C</Text>
+            <Text style={[styles.infoValue, { color: theme.text }]}>30°C – 35°C</Text>
           </View>
 
-          <View style={styles.infoRow}>
+          <View style={[styles.infoRow, { borderBottomWidth: 0 }]}>
             <View style={styles.infoLeft}>
               <View style={styles.infoIcon}>
                 <Ionicons name="radio" size={14} color="#FF6B81" />
               </View>
               <Text style={[styles.infoLabel, { color: theme.text }]}>Sensor Status</Text>
             </View>
-            <Text style={[styles.infoValue, { color: '#00D26A' }]}>● Online</Text>
-          </View>
-
-          <View style={[styles.infoRow, { borderBottomWidth: 0 }]}>
-            <View style={styles.infoLeft}>
-              <View style={styles.infoIcon}>
-                <Ionicons name="sync" size={14} color="#FF6B81" />
-              </View>
-              <Text style={[styles.infoLabel, { color: theme.text }]}>Last Sync</Text>
-            </View>
-            <Text style={[styles.infoValue, { color: theme.text }]}>Just now</Text>
+            <Text
+              style={[
+                styles.infoValue,
+                { color: statusConfig.isOnline ? '#00D26A' : '#D43C4A' },
+              ]}
+            >
+              ● {statusConfig.isOnline ? 'Online' : 'Offline'}
+            </Text>
           </View>
         </View>
       </ScrollView>
@@ -427,6 +484,24 @@ const styles = StyleSheet.create({
   },
   targetValue: {
     fontSize: 34,
+    fontWeight: 'bold',
+  },
+  heatBadgeContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 18,
+    backgroundColor: 'rgba(255, 107, 129, 0.1)',
+    paddingVertical: 10,
+    borderRadius: 16,
+  },
+  heatBadgeText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#8E8E93',
+  },
+  heatBadgeValue: {
+    color: '#FF6B81',
     fontWeight: 'bold',
   },
 

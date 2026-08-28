@@ -27,7 +27,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../context/ThemeContext';
-import { db } from "../../firebaseConfig";
+import { db } from '../../firebaseConfig';
 
 export type PregnancyStatus = 'Confirmed' | 'Pending' | 'Failed' | 'High Risk';
 
@@ -226,13 +226,20 @@ export default function GestationManagement() {
     >
       <StatusBar barStyle={theme.isDark ? 'light-content' : 'dark-content'} />
 
+      {/* Toast Notification */}
+      {toastMessage && (
+        <View style={[styles.toast, { top: Math.max(insets.top + 10, 20) }]}>
+          <Text style={styles.toastText}>{toastMessage}</Text>
+        </View>
+      )}
+
       <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
         <ScrollView
           contentContainerStyle={[
             styles.scrollContent,
             {
               paddingTop: Math.max(insets.top + 10, 20),
-              paddingBottom: insets.bottom + 100, // Safe padding below list so Floating Button does not overlap content
+              paddingBottom: Math.max(insets.bottom + 180, 190),
             },
           ]}
           showsVerticalScrollIndicator={false}
@@ -754,14 +761,17 @@ export default function GestationManagement() {
 
       {/* Floating Action Button */}
       <TouchableOpacity
-        style={[styles.fab, { bottom: Math.max(insets.bottom + 50, 50) }]}
+        style={[
+          styles.fab,
+          { bottom: Math.max(insets.bottom + 80, 90) },
+        ]}
         activeOpacity={0.8}
         onPress={() => setModalVisible(true)}
       >
         <Ionicons name="add" size={30} color="#FFFFFF" />
       </TouchableOpacity>
 
-      {/* Add New Record Modal with explicit KeyboardAvoidingView */}
+      {/* Add New Record Modal */}
       <Modal
         visible={modalVisible}
         transparent
@@ -810,7 +820,7 @@ export default function GestationManagement() {
                       },
                     ]}
                     placeholder="e.g. Sow #104"
-                    placeholderTextColor="#BBB"
+                    placeholderTextColor="#A08C90"
                     value={newName}
                     onChangeText={setNewName}
                   />
@@ -829,15 +839,18 @@ export default function GestationManagement() {
                       },
                     ]}
                     placeholder="YYYY-MM-DD"
-                    placeholderTextColor="#BBB"
+                    placeholderTextColor="#A08C90"
                     value={newInsDate}
-                    onChangeText={setNewInsDate}
+                    onChangeText={(val) => {
+                      setNewInsDate(val);
+                      setNewMoveDate(calculateMoveDate(val));
+                    }}
                   />
                 </View>
 
                 <View style={styles.inputWrapper}>
                   <Text style={styles.inputLabel}>
-                    Movement Date (Optional YYYY-MM-DD)
+                    Movement Date (Optional)
                   </Text>
                   <TextInput
                     style={[
@@ -847,18 +860,18 @@ export default function GestationManagement() {
                         backgroundColor: theme.isDark ? '#352F32' : '#F9F5F5',
                       },
                     ]}
-                    placeholder="YYYY-MM-DD"
-                    placeholderTextColor="#BBB"
+                    placeholder="Auto-calculated (+107 days)"
+                    placeholderTextColor="#A08C90"
                     value={newMoveDate}
                     onChangeText={setNewMoveDate}
                   />
                 </View>
 
                 <TouchableOpacity
-                  style={styles.saveNewBtn}
+                  style={styles.submitBtn}
                   onPress={handleAddNewRecord}
                 >
-                  <Text style={styles.saveNewBtnText}>Save Sow Record</Text>
+                  <Text style={styles.submitBtnText}>Save Sow Record</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -873,6 +886,24 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
+  toast: {
+    position: 'absolute',
+    alignSelf: 'center',
+    zIndex: 999,
+    backgroundColor: '#322F30',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 20,
+    elevation: 4,
+    shadowColor: '#000',
+    shadowOpacity: 0.15,
+    shadowRadius: 5,
+  },
+  toastText: {
+    color: '#FFF',
+    fontSize: 13,
+    fontWeight: '600',
+  },
   scrollContent: {
     paddingHorizontal: 20,
   },
@@ -880,26 +911,28 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   headerTitle: {
-    fontSize: 26,
-    fontWeight: 'bold',
-    lineHeight: 32,
+    fontSize: 28,
+    fontWeight: '800',
+    lineHeight: 34,
   },
   headerSubtitle: {
-    fontSize: 14,
+    fontSize: 13,
     marginTop: 6,
+    lineHeight: 18,
   },
   mainIllustration: {
     width: '100%',
-    height: 120,
+    height: 140,
+    alignSelf: 'center',
     marginVertical: 10,
   },
   alertCard: {
-    backgroundColor: '#FEF3C7',
-    borderRadius: 12,
+    backgroundColor: '#FFFBEB',
+    borderColor: '#FCD34D',
+    borderWidth: 1,
+    borderRadius: 14,
     padding: 14,
     marginBottom: 16,
-    borderWidth: 1,
-    borderColor: '#FDE68A',
   },
   alertHeaderRow: {
     flexDirection: 'row',
@@ -907,11 +940,13 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   bellIconBox: {
-    marginTop: 2,
+    backgroundColor: '#FEF3C7',
+    padding: 6,
+    borderRadius: 8,
   },
   alertTitle: {
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#92400E',
   },
   alertSubtitle: {
@@ -926,31 +961,30 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   alertTag: {
-    backgroundColor: '#FDE68A',
+    backgroundColor: '#FEF3C7',
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 6,
   },
   alertTagText: {
-    fontSize: 12,
-    color: '#78350F',
-    fontWeight: '500',
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#B45309',
   },
   listContainer: {
-    marginTop: 10,
+    gap: 12,
   },
   card: {
     borderRadius: 16,
     padding: 16,
-    marginBottom: 12,
-    elevation: 2,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.05,
     shadowRadius: 8,
+    elevation: 2,
   },
   cardExpanded: {
-    elevation: 4,
+    borderColor: '#C27581',
+    borderWidth: 1,
   },
   cardHeader: {
     flexDirection: 'row',
@@ -966,15 +1000,15 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: '#FCE7F3',
-    alignItems: 'center',
+    backgroundColor: '#F7EBEB',
     justifyContent: 'center',
+    alignItems: 'center',
   },
   avatarIcon: {
-    fontSize: 20,
+    fontSize: 22,
   },
   pigInfoContainer: {
-    justifyContent: 'center',
+    gap: 4,
   },
   pigName: {
     fontSize: 16,
@@ -984,7 +1018,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    marginTop: 4,
   },
   badge: {
     flexDirection: 'row',
@@ -1006,13 +1039,13 @@ const styles = StyleSheet.create({
   overdueBadge: {
     backgroundColor: '#FEE2E2',
     paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
   },
   overdueBadgeText: {
-    color: '#991B1B',
     fontSize: 10,
-    fontWeight: '600',
+    color: '#DC2626',
+    fontWeight: '700',
   },
   cardHeaderRight: {
     alignItems: 'flex-end',
@@ -1025,7 +1058,7 @@ const styles = StyleSheet.create({
   },
   farrowingDate: {
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: '700',
     marginTop: 2,
   },
   cardBody: {
@@ -1033,19 +1066,19 @@ const styles = StyleSheet.create({
   },
   divider: {
     height: 1,
-    marginVertical: 8,
+    marginBottom: 12,
   },
   bodyTitleRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 8,
+    marginBottom: 10,
   },
   sectionHeaderTitle: {
     fontSize: 11,
     fontWeight: '700',
     color: '#8E7C80',
-    letterSpacing: 0.5,
+    letterSpacing: 0.8,
   },
   actionIconRow: {
     flexDirection: 'row',
@@ -1055,44 +1088,21 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: '#F3E8EA',
-    alignItems: 'center',
+    backgroundColor: '#F4ECEE',
     justifyContent: 'center',
-  },
-  gridContainer: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 6,
-  },
-  gridColumn: {
-    flex: 1,
-  },
-  fieldLabel: {
-    fontSize: 12,
-    color: '#8E7C80',
-  },
-  fieldValue: {
-    fontSize: 14,
-    fontWeight: '600',
-    marginTop: 2,
-  },
-  farrowingHighlight: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#C27581',
-    marginTop: 2,
+    alignItems: 'center',
   },
   overdueNoticeBox: {
     backgroundColor: '#FEF2F2',
+    borderRadius: 10,
     padding: 10,
-    borderRadius: 8,
-    marginBottom: 10,
+    marginBottom: 12,
   },
   overdueNoticeTitle: {
     fontSize: 12,
-    color: '#991B1B',
     fontWeight: '600',
-    marginBottom: 6,
+    color: '#991B1B',
+    marginBottom: 8,
   },
   overdueNoticeBtns: {
     flexDirection: 'row',
@@ -1100,56 +1110,79 @@ const styles = StyleSheet.create({
   },
   confirmPillBtn: {
     backgroundColor: '#2E7D32',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 14,
   },
   confirmPillText: {
     color: '#FFF',
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   secondaryPillBtn: {
     backgroundColor: '#E5E7EB',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 14,
   },
   secondaryPillText: {
     color: '#374151',
     fontSize: 11,
     fontWeight: '600',
   },
+  gridContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  gridColumn: {
+    flex: 1,
+  },
+  fieldLabel: {
+    fontSize: 11,
+    color: '#8E7C80',
+    fontWeight: '500',
+  },
+  fieldValue: {
+    fontSize: 13,
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  farrowingHighlight: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#C27581',
+    marginTop: 2,
+  },
   editFormContainer: {
     gap: 10,
-    marginTop: 6,
   },
   inputWrapper: {
     gap: 4,
   },
   inputLabel: {
-    fontSize: 12,
+    fontSize: 11,
     color: '#8E7C80',
-    fontWeight: '500',
+    fontWeight: '600',
   },
   modalInput: {
+    height: 42,
     borderRadius: 8,
     paddingHorizontal: 12,
-    paddingVertical: 8,
-    fontSize: 14,
+    fontSize: 13,
   },
   statusChipGrid: {
     flexDirection: 'row',
     gap: 8,
+    marginTop: 4,
   },
   statusChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 16,
     backgroundColor: '#E5E7EB',
+    gap: 4,
   },
   statusChipActiveWaiting: {
     backgroundColor: '#FFEDD5',
@@ -1174,25 +1207,26 @@ const styles = StyleSheet.create({
   cancelBtn: {
     paddingHorizontal: 14,
     paddingVertical: 8,
+    borderRadius: 8,
   },
   cancelBtnText: {
     color: '#8E7C80',
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '600',
   },
   saveChangesBtn: {
     backgroundColor: '#C27581',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 8,
+    gap: 4,
   },
   saveChangesBtnText: {
     color: '#FFF',
-    fontSize: 14,
-    fontWeight: '600',
+    fontSize: 13,
+    fontWeight: '700',
   },
   fab: {
     position: 'absolute',
@@ -1201,18 +1235,17 @@ const styles = StyleSheet.create({
     height: 56,
     borderRadius: 28,
     backgroundColor: '#C27581',
-    alignItems: 'center',
     justifyContent: 'center',
+    alignItems: 'center',
     elevation: 5,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.25,
-    shadowRadius: 4,
+    shadowRadius: 5,
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
     justifyContent: 'flex-end',
+    backgroundColor: 'rgba(0, 0, 0, 0.4)',
   },
   modalContent: {
     borderTopLeftRadius: 20,
@@ -1222,10 +1255,10 @@ const styles = StyleSheet.create({
   modalHandle: {
     width: 40,
     height: 4,
-    borderRadius: 2,
     backgroundColor: '#D1D5DB',
+    borderRadius: 2,
     alignSelf: 'center',
-    marginBottom: 12,
+    marginBottom: 10,
   },
   modalHeader: {
     flexDirection: 'row',
@@ -1243,16 +1276,17 @@ const styles = StyleSheet.create({
   modalForm: {
     gap: 12,
   },
-  saveNewBtn: {
+  submitBtn: {
     backgroundColor: '#C27581',
-    paddingVertical: 12,
-    borderRadius: 8,
+    height: 46,
+    borderRadius: 10,
+    justifyContent: 'center',
     alignItems: 'center',
     marginTop: 8,
   },
-  saveNewBtnText: {
+  submitBtnText: {
     color: '#FFF',
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '700',
   },
 });

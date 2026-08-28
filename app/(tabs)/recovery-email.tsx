@@ -28,7 +28,6 @@ export default function RecoveryEmailScreen() {
 
   // Explicitly navigate directly to the profile screen
   const handleGoBack = () => {
-    // If your route is named /Account, replace this with: router.replace('/Account')
     router.replace('/(tabs)/profile');
   };
 
@@ -52,19 +51,21 @@ export default function RecoveryEmailScreen() {
 
   // Dynamic Theme Styling
   const textColor = theme.text || (isDarkModeEnabled ? '#FFFFFF' : '#1C1C1E');
-  const cardBgColor = isDarkModeEnabled ? '#1E1E1E' : '#FFFFFF';
+  const cardBgColor = isDarkModeEnabled ? (theme.sectionBg || '#1E1E1E') : '#FFFFFF';
   const inputBgColor = isDarkModeEnabled ? '#2C2C2E' : '#F9F5F6';
-  const infoBgColor = isDarkModeEnabled ? '#2C2527' : '#FAF0F2';
+  const infoBgColor = isDarkModeEnabled ? '#2C2527' : '#F9F5F6';
   const subtitleColor = isDarkModeEnabled ? '#A09095' : '#8A7B80';
   const backBtnBg = isDarkModeEnabled ? '#2C2C2E' : '#FFFFFF';
-  const primaryBtnBg = isDarkModeEnabled ? '#FFFFFF' : '#1C1C1E';
-  const primaryBtnTextColor = isDarkModeEnabled ? '#1C1C1E' : '#FFFFFF';
+  
+  // Updated primary button background and text colors
+  const primaryBtnBg = '#D77282';
+  const primaryBtnTextColor = '#FFFFFF';
 
   return (
     <SafeAreaView
       style={[
         styles.container,
-        { backgroundColor: theme.background || (isDarkModeEnabled ? '#121212' : '#FAF2F3') },
+        { backgroundColor: theme.background || (isDarkModeEnabled ? '#121212' : '#FFF6F6') },
       ]}
     >
       <StatusBar

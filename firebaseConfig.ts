@@ -1,10 +1,14 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { getApp, getApps, initializeApp } from "firebase/app";
+import { getApp, getApps, initializeApp } from 'firebase/app';
 import {
+  GoogleAuthProvider,
   getAuth,
-  initializeAuth
-} from "firebase/auth";
-import { getFirestore } from "firebase/firestore";
+  // @ts-ignore: React Native persistence is present at runtime but omitted from web TS types
+  getReactNativePersistence,
+  initializeAuth,
+} from 'firebase/auth';
+import { getDatabase } from 'firebase/database';
+import { getFirestore } from 'firebase/firestore';
 
 // Unified Firebase Configuration
 const firebaseConfig = {
@@ -20,28 +24,22 @@ const firebaseConfig = {
 // Prevent re-initialization error on app reload/fast-refresh
 const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
 
-// Helper to safely fetch persistence function from firebase internals without TS error
-const getPersistence = () => {
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const { getReactNativePersistence } = require('@firebase/auth');
-    return getReactNativePersistence(AsyncStorage);
-  } catch (e) {
-    return undefined;
-  }
-};
-
-// Initialize Auth with AsyncStorage Persistence safely
+// Initialize Auth safely with AsyncStorage persistence
 export const auth = (() => {
   try {
-    const persistence = getPersistence();
-    return initializeAuth(app, persistence ? { persistence } : {});
+    return initializeAuth(app, {
+      persistence: getReactNativePersistence(AsyncStorage),
+    });
   } catch (e) {
+    // Fallback if auth is already initialized (e.g. during Fast Refresh)
     return getAuth(app);
   }
 })();
 
-// Export Firebase Services
+// Export Auth Providers & Database Instances
+export const googleProvider = new GoogleAuthProvider();
 export const db = getFirestore(app);
+export const rtdb = getDatabase(app);
+export const database = rtdb; // Alias added to support imports for 'database'
 
 export default app;

@@ -1,10 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFonts } from 'expo-font';
+import * as ImagePicker from 'expo-image-picker';
 import { Stack, useRouter } from 'expo-router';
 import { updateProfile } from 'firebase/auth';
 import React, { useEffect, useState } from 'react';
 import {
   Alert,
+  Image,
   Modal,
   StatusBar,
   StyleSheet,
@@ -29,13 +31,57 @@ export default function ProfileScreen() {
   const [modalVisible, setModalVisible] = useState(false);
   const [name, setName] = useState(auth.currentUser?.displayName || 'User');
   const [editName, setEditName] = useState(name);
+  const [photoURL, setPhotoURL] = useState<string | null>(
+    auth.currentUser?.photoURL || null
+  );
 
   useEffect(() => {
-    if (auth.currentUser?.displayName) {
-      setName(auth.currentUser.displayName);
-      setEditName(auth.currentUser.displayName);
+    if (auth.currentUser) {
+      if (auth.currentUser.displayName) {
+        setName(auth.currentUser.displayName);
+        setEditName(auth.currentUser.displayName);
+      }
+      if (auth.currentUser.photoURL) {
+        setPhotoURL(auth.currentUser.photoURL);
+      }
     }
   }, []);
+
+  const handlePickImage = async () => {
+    // Request media library permissions
+    const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
+
+    if (!permissionResult.granted) {
+      Alert.alert(
+        'Permission Required',
+        'Permission to access the media library is needed to upload a profile picture.'
+      );
+      return;
+    }
+
+    // Launch gallery picker
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.7,
+    });
+
+    if (!result.canceled && result.assets[0].uri) {
+      const selectedImageUri = result.assets[0].uri;
+      setPhotoURL(selectedImageUri);
+
+      try {
+        if (auth.currentUser) {
+          // Update Firebase Auth user photo URL
+          await updateProfile(auth.currentUser, { photoURL: selectedImageUri });
+          Alert.alert('Success', 'Profile photo updated!');
+        }
+      } catch (error: any) {
+        Alert.alert('Photo Update Failed', error.message);
+      }
+    }
+  };
 
   const handleUpdateProfile = async () => {
     if (!editName.trim()) {
@@ -61,6 +107,9 @@ export default function ProfileScreen() {
 
   const userEmail = auth.currentUser?.email || '2303640@ub.edu.ph';
 
+  // Bright card background override
+  const cardBackgroundColor = isDarkModeEnabled ? (theme.sectionBg || '#2A2A2A') : '#FFFFFF';
+
   return (
     <View style={[styles.container, { backgroundColor: theme.background || '#FFF6F6' }]}>
       <Stack.Screen options={{ headerShown: false }} />
@@ -80,14 +129,29 @@ export default function ProfileScreen() {
         </Text>
       </View>
 
-      {/* Minimal Icon Avatar */}
-      <View style={styles.avatarContainer}>
-        <Ionicons name="person-outline" size={54} color="#A05C68" />
+      {/* Interactive Avatar with Photo Upload */}
+      <View style={styles.avatarWrapper}>
+        <TouchableOpacity
+          style={styles.avatarContainer}
+          activeOpacity={0.8}
+          onPress={handlePickImage}
+        >
+          {photoURL ? (
+            <Image source={{ uri: photoURL }} style={styles.avatarImage} />
+          ) : (
+            <Ionicons name="person-outline" size={60} color="#F7A8B8" />
+          )}
+
+          {/* Camera Badge Overlay */}
+          <View style={styles.cameraBadge}>
+            <Ionicons name="camera" size={14} color="#FFF" />
+          </View>
+        </TouchableOpacity>
       </View>
 
       <View style={styles.content}>
         {/* User Info Card */}
-        <View style={[styles.card, { backgroundColor: theme.sectionBg || '#FFFFFF' }]}>
+        <View style={[styles.card, { backgroundColor: cardBackgroundColor }]}>
           <View style={styles.infoRow}>
             <Text style={styles.infoLabel}>USERNAME</Text>
             <Text style={[styles.infoValue, { color: theme.text || '#2D1F21' }]}>
@@ -107,7 +171,7 @@ export default function ProfileScreen() {
         <Text style={styles.sectionTitle}>ACCOUNT ACTIONS</Text>
 
         {/* Actions Group Card */}
-        <View style={[styles.card, { backgroundColor: theme.sectionBg || '#FFFFFF' }]}>
+        <View style={[styles.card, { backgroundColor: cardBackgroundColor }]}>
           {/* Change Username Action */}
           <TouchableOpacity
             style={styles.actionRow}
@@ -170,7 +234,7 @@ export default function ProfileScreen() {
         onRequestClose={() => setModalVisible(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { backgroundColor: theme.sectionBg || '#FFFFFF' }]}>
+          <View style={[styles.modalContent, { backgroundColor: cardBackgroundColor }]}>
             <Text style={[styles.modalTitle, { color: theme.text || '#2D1F21' }]}>
               Change Username
             </Text>
@@ -224,11 +288,40 @@ const styles = StyleSheet.create({
     fontFamily: 'SF-Pro-Bold',
     fontSize: 24,
   },
-  avatarContainer: {
+  avatarWrapper: {
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 25,
     marginBottom: 35,
+  },
+  avatarContainer: {
+    width: 100,
+    height: 100,
+    borderRadius: 50,
+    backgroundColor: '#FFF0F2',
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+    borderWidth: 2,
+    borderColor: '#F7A8B8',
+  },
+  avatarImage: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 50,
+  },
+  cameraBadge: {
+    position: 'absolute',
+    bottom: 2,
+    right: 2,
+    backgroundColor: '#C27581',
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
   },
   content: {
     paddingHorizontal: 20,

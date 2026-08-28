@@ -75,14 +75,16 @@ export default function ChangePasswordScreen() {
   }
 
   // Dynamic Theme Colors
-  const bgColor = theme.background || (isDarkModeEnabled ? '#121212' : '#FDF0F0');
-  const cardBg = theme.sectionBg || (isDarkModeEnabled ? '#1E1E1E' : '#FFFFFF');
+  const bgColor = theme.background || (isDarkModeEnabled ? '#121212' : '#FFF6F6');
+  const cardBg = isDarkModeEnabled ? (theme.sectionBg || '#1E1E1E') : '#FFFFFF';
   const inputBg = isDarkModeEnabled ? '#2A2A2C' : '#F9F5F5';
   const textColor = theme.headerText || (isDarkModeEnabled ? '#FFFFFF' : '#2D1F21');
   const subtextColor = isDarkModeEnabled ? '#A0A0A0' : '#8E7C80';
   const placeholderColor = isDarkModeEnabled ? '#666666' : '#C2B4B6';
   const iconColor = theme.icon || (isDarkModeEnabled ? '#FFFFFF' : '#2D1F21');
-  const buttonBg = isDarkModeEnabled ? '#E0536C' : '#1E1A1B';
+  
+  // Changed button color to #D77282
+  const buttonBg = '#D77282';
 
   return (
     <KeyboardAvoidingView
@@ -221,9 +223,6 @@ export default function ChangePasswordScreen() {
 }
 
 const styles = StyleSheet.create({
-  // ==========================================
-  // 1. CONTAINER & HEADER
-  // ==========================================
   container: {
     flex: 1,
   },
@@ -231,7 +230,7 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     paddingHorizontal: 24,
     paddingTop: 50,
-    paddingBottom: 40,
+    paddingBottom: 50,
   },
   headerRow: {
     flexDirection: 'row',
@@ -258,10 +257,6 @@ const styles = StyleSheet.create({
   headerSpacer: {
     width: 44,
   },
-
-  // ==========================================
-  // 2. TOP SECTION
-  // ==========================================
   topSection: {
     alignItems: 'center',
     marginBottom: 24,
@@ -285,10 +280,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 20,
   },
-
-  // ==========================================
-  // 3. FORM CARD
-  // ==========================================
   cardContainer: {
     borderRadius: 28,
     padding: 24,
@@ -322,10 +313,6 @@ const styles = StyleSheet.create({
   eyeIcon: {
     padding: 4,
   },
-
-  // ==========================================
-  // 4. INFO BOX & BUTTON
-  // ==========================================
   infoBox: {
     flexDirection: 'row',
     borderRadius: 16,

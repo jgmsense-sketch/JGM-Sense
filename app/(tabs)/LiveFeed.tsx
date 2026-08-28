@@ -2,13 +2,15 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Image,
+  Modal,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { WebView } from 'react-native-webview';
 import { useTheme } from '../../context/ThemeContext';
 
 type CameraStatus = 'online' | 'connecting' | 'offline';
@@ -17,36 +19,33 @@ interface CameraConfig {
   id: string;
   title: string;
   penId: string;
-  ipAddress: string; // e.g., '192.168.1.100'
-  streamPort?: number; // default ESP32-CAM stream port is 81
-  lastSeenText?: string;
+  ipAddress: string;
+  streamPort?: number;
 }
 
 export default function LiveFeedScreen() {
   const { theme } = useTheme();
+  const [selectedCamera, setSelectedCamera] = useState<CameraConfig | null>(null);
 
-  // Define your ESP32-CAM configurations here
   const farrowingConfig: CameraConfig = {
     id: 'farrowing',
     title: 'Farrowing Area',
     penId: 'Pen 01',
-    ipAddress: '192.168.1.100', // <-- Replace with your Farrowing ESP32 IP
-    streamPort: 81,
+    ipAddress: '192.168.1.179',
+    streamPort: 80,
   };
 
   const broodingConfig: CameraConfig = {
     id: 'brooding',
     title: 'Brooding Area',
     penId: 'Pen 02',
-    ipAddress: '192.168.1.101', // <-- Replace with your Brooding ESP32 IP
-    streamPort: 81,
+    ipAddress: '192.168.1.101',
+    streamPort: 80,
   };
 
   return (
     <View style={[styles.mainContainer, { backgroundColor: theme.background || '#FCF3F5' }]}>
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        
-        {/* Header */}
         <View style={styles.header}>
           <Text style={[styles.headerTitle, { color: theme.headerText || '#111111' }]}>
             Live Monitoring
@@ -56,50 +55,108 @@ export default function LiveFeedScreen() {
           </Text>
         </View>
 
-        {/* 1. Farrowing Area Camera Card */}
         <CameraFeedCard
           config={farrowingConfig}
-          placeholderImage={require('./Pictures/Pig.png')}
-          onPressExpand={() => console.log('Expand Farrowing Feed')}
+          onPressExpand={() => setSelectedCamera(farrowingConfig)}
         />
 
-        {/* 2. Brooding Area Camera Card */}
         <CameraFeedCard
           config={broodingConfig}
-          placeholderImage={require('./Pictures/Pig.png')}
-          onPressExpand={() => console.log('Expand Brooding Feed')}
+          onPressExpand={() => setSelectedCamera(broodingConfig)}
         />
 
         <View style={styles.bottomSpacer} />
       </ScrollView>
+
+      {selectedCamera && (
+        <FullscreenStreamModal
+          config={selectedCamera}
+          visible={!!selectedCamera}
+          onClose={() => setSelectedCamera(null)}
+        />
+      )}
     </View>
   );
 }
 
+// Helper function to build bulletproof HTML for ESP32-CAM streaming
+const getStreamHtml = (ipAddress: string, streamPort: number, fitMode: 'cover' | 'contain') => {
+  const streamUrl = `http://${ipAddress}:${streamPort}/stream`;
+  const captureUrl = `http://${ipAddress}:${streamPort}/capture`;
+
+  return `
+    <!DOCTYPE html>
+    <html>
+      <head>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+        <style>
+          * { margin: 0; padding: 0; background-color: #000; overflow: hidden; }
+          body, html { width: 100%; height: 100%; display: flex; justify-content: center; align-items: center; }
+          img { width: 100%; height: 100%; object-fit: ${fitMode}; display: block; }
+        </style>
+      </head>
+      <body>
+        <img id="streamView" src="${streamUrl}" />
+        <script>
+          const img = document.getElementById('streamView');
+          let isFallbackActive = false;
+
+          // If stream hangs or fails on iOS WebKit, fallback to continuous snapshot polling
+          function triggerFallback() {
+            if (isFallbackActive) return;
+            isFallbackActive = true;
+            
+            function pollFrame() {
+              const nextImg = new Image();
+              nextImg.onload = function() {
+                img.src = this.src;
+                setTimeout(pollFrame, 50); // ~20fps fallback
+              };
+              nextImg.onerror = function() {
+                setTimeout(pollFrame, 500);
+              };
+              nextImg.src = "${captureUrl}?" + new Date().getTime();
+            }
+            pollFrame();
+          }
+
+          // Timeout trigger if MJPEG stream stays pitch black or fails to load within 2.5s
+          const loadTimeout = setTimeout(() => {
+            if (!img.complete || img.naturalWidth === 0) {
+              triggerFallback();
+            }
+          }, 2500);
+
+          img.onerror = function() {
+            clearTimeout(loadTimeout);
+            triggerFallback();
+          };
+        </script>
+      </body>
+    </html>
+  `;
+};
+
+// =========================================================
+// 1. CAMERA FEED CARD COMPONENT
+// =========================================================
 interface FeedCardProps {
   config: CameraConfig;
-  placeholderImage: any;
   onPressExpand?: () => void;
 }
 
-function CameraFeedCard({ config, placeholderImage, onPressExpand }: FeedCardProps) {
-  const { title, penId, ipAddress, streamPort = 81 } = config;
+function CameraFeedCard({ config, onPressExpand }: FeedCardProps) {
+  const { title, penId, ipAddress, streamPort = 80 } = config;
 
   const [status, setStatus] = useState<CameraStatus>('connecting');
   const [lastSeen, setLastSeen] = useState<string>('Checking status...');
 
-  const streamUrl = `http://${ipAddress}:${streamPort}/stream`;
-  const pingUrl = `http://${ipAddress}`; // Base HTTP IP endpoint to test connection
+  const pingUrl = `http://${ipAddress}:${streamPort}`;
 
-  // =========================================================
-  // AUTOMATIC ONLINE / CONNECTING / OFFLINE DETECTOR
-  // =========================================================
   const checkCameraConnection = useCallback(async () => {
-    // If we're retrying or initializing, set to connecting
     setStatus((prev) => (prev === 'offline' ? 'connecting' : prev));
 
     const controller = new AbortController();
-    // Timeout ping request after 3.5 seconds
     const timeoutId = setTimeout(() => controller.abort(), 3500);
 
     try {
@@ -123,10 +180,7 @@ function CameraFeedCard({ config, placeholderImage, onPressExpand }: FeedCardPro
   }, [pingUrl]);
 
   useEffect(() => {
-    // 1. Run initial health check on component mount
     checkCameraConnection();
-
-    // 2. Poll the ESP32-CAM every 10 seconds to detect disconnects
     const interval = setInterval(() => {
       checkCameraConnection();
     }, 10000);
@@ -134,9 +188,6 @@ function CameraFeedCard({ config, placeholderImage, onPressExpand }: FeedCardPro
     return () => clearInterval(interval);
   }, [checkCameraConnection]);
 
-  // =========================================================
-  // UI RENDER HELPERS
-  // =========================================================
   const renderStatusBadge = () => {
     switch (status) {
       case 'online':
@@ -167,11 +218,17 @@ function CameraFeedCard({ config, placeholderImage, onPressExpand }: FeedCardPro
     if (status === 'online') {
       return (
         <View style={styles.mediaWrapper}>
-          <Image
-            source={{ uri: streamUrl }}
-            style={styles.feedImage}
-            // Fallback placeholder image if the image uri fails to decode
-            defaultSource={placeholderImage}
+          <WebView
+            source={{ html: getStreamHtml(ipAddress, streamPort, 'cover') }}
+            style={styles.webViewStream}
+            scrollEnabled={false}
+            originWhitelist={['*']}
+            javaScriptEnabled={true}
+            domStorageEnabled={true}
+            allowingReadAccessToURL="*"
+            mixedContentMode="always"
+            allowsInlineMediaPlayback={true}
+            onError={() => setStatus('offline')}
           />
 
           <View style={styles.liveTag}>
@@ -192,19 +249,18 @@ function CameraFeedCard({ config, placeholderImage, onPressExpand }: FeedCardPro
           <ActivityIndicator size="large" color="#D87588" style={{ marginBottom: 12 }} />
           <Text style={styles.stateTitle}>Connecting to camera...</Text>
           <Text style={styles.stateDescription}>
-            Hang tight, we're establishing a secure link to {penId}.
+            Establishing link to {penId} ({ipAddress}).
           </Text>
         </View>
       );
     }
 
-    // Offline State
     return (
       <View style={styles.statePlaceholderOffline}>
         <MaterialCommunityIcons name="satellite-variant" size={38} color="#9E9E9E" style={{ marginBottom: 10 }} />
         <Text style={styles.stateTitle}>Camera temporarily unavailable</Text>
         <Text style={styles.stateDescription}>
-          Check camera power/Wi-Fi. Retrying automatically...
+          Check power and local Wi-Fi connection.
         </Text>
         <TouchableOpacity style={styles.retryBtn} onPress={checkCameraConnection}>
           <Text style={styles.retryBtnText}>Retry Connection</Text>
@@ -215,7 +271,6 @@ function CameraFeedCard({ config, placeholderImage, onPressExpand }: FeedCardPro
 
   return (
     <View style={styles.feedCard}>
-      {/* Top Header */}
       <View style={styles.cardHeader}>
         <View style={styles.cardHeaderLeft}>
           <View style={styles.cameraIconBg}>
@@ -229,10 +284,8 @@ function CameraFeedCard({ config, placeholderImage, onPressExpand }: FeedCardPro
         {renderStatusBadge()}
       </View>
 
-      {/* Main Card State Body */}
       {renderContent()}
 
-      {/* Footer Timestamp */}
       <View style={styles.cardFooter}>
         <MaterialCommunityIcons name="clock-outline" size={14} color="#A0A0A0" style={{ marginRight: 5 }} />
         <Text style={styles.footerTimeText}>{lastSeen}</Text>
@@ -241,38 +294,66 @@ function CameraFeedCard({ config, placeholderImage, onPressExpand }: FeedCardPro
   );
 }
 
-const styles = StyleSheet.create({
-  // ==========================================
-  // 1. MAIN LAYOUT & HEADER
-  // ==========================================
-  mainContainer: { 
-    flex: 1,
-  },
-  scrollContent: { 
-    padding: 20, 
-    paddingTop: 60,
-  },
-  header: { 
-    marginBottom: 24,
-  },
-  headerTitle: { 
-    fontSize: 32, 
-    fontWeight: '800', 
-    letterSpacing: -0.5,
-  },
-  headerSubtitle: { 
-    fontSize: 14, 
-    color: '#8A8A8E', 
-    marginTop: 4, 
-    lineHeight: 20,
-  },
-  bottomSpacer: { 
-    height: 40,
-  },
+// =========================================================
+// 2. FULLSCREEN LANDSCAPE MODAL COMPONENT
+// =========================================================
+interface FullscreenModalProps {
+  config: CameraConfig;
+  visible: boolean;
+  onClose: () => void;
+}
 
-  // ==========================================
-  // 2. CARD CONTAINER & HEADER
-  // ==========================================
+function FullscreenStreamModal({ config, visible, onClose }: FullscreenModalProps) {
+  const { title, penId, ipAddress, streamPort = 80 } = config;
+
+  return (
+    <Modal
+      visible={visible}
+      animationType="fade"
+      supportedOrientations={['landscape', 'landscape-left', 'landscape-right']}
+      onRequestClose={onClose}
+    >
+      <StatusBar hidden={visible} />
+      <View style={styles.modalContainer}>
+        <WebView
+          source={{ html: getStreamHtml(ipAddress, streamPort, 'contain') }}
+          style={styles.fullscreenWebView}
+          scrollEnabled={false}
+          originWhitelist={['*']}
+          javaScriptEnabled={true}
+          domStorageEnabled={true}
+          allowingReadAccessToURL="*"
+          mixedContentMode="always"
+          allowsInlineMediaPlayback={true}
+        />
+
+        <View style={styles.modalOverlayHeader}>
+          <View style={styles.modalTitleBadge}>
+            <View style={styles.liveRedDot} />
+            <Text style={styles.modalTitleText}>
+              {title} ({penId})
+            </Text>
+          </View>
+
+          <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
+            <MaterialCommunityIcons name="close" size={24} color="#FFFFFF" />
+          </TouchableOpacity>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+// =========================================================
+// 3. STYLES
+// =========================================================
+const styles = StyleSheet.create({
+  mainContainer: { flex: 1 },
+  scrollContent: { padding: 20, paddingTop: 60 },
+  header: { marginBottom: 24 },
+  headerTitle: { fontSize: 32, fontWeight: '800', letterSpacing: -0.5 },
+  headerSubtitle: { fontSize: 14, color: '#8A8A8E', marginTop: 4, lineHeight: 20 },
+  bottomSpacer: { height: 40 },
   feedCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 24,
@@ -284,16 +365,8 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.05,
     shadowRadius: 10,
   },
-  cardHeader: { 
-    flexDirection: 'row', 
-    justifyContent: 'space-between', 
-    alignItems: 'center', 
-    marginBottom: 16,
-  },
-  cardHeaderLeft: { 
-    flexDirection: 'row', 
-    alignItems: 'center',
-  },
+  cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
+  cardHeaderLeft: { flexDirection: 'row', alignItems: 'center' },
   cameraIconBg: {
     width: 44,
     height: 44,
@@ -303,50 +376,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginRight: 12,
   },
-  cardTitle: { 
-    fontSize: 18, 
-    fontWeight: '700', 
-    color: '#1A1A1A',
-  },
-  deviceSubtext: { 
-    fontSize: 12, 
-    color: '#8E8E93', 
-    marginTop: 2,
-  },
-
-  // ==========================================
-  // 3. STATUS BADGES
-  // ==========================================
-  statusBadge: { 
-    flexDirection: 'row', 
-    alignItems: 'center', 
-    paddingHorizontal: 10, 
-    paddingVertical: 5, 
-    borderRadius: 12,
-  },
-  badgeDot: { 
-    width: 6, 
-    height: 6, 
-    borderRadius: 3, 
-    marginRight: 6,
-  },
-  statusText: { 
-    fontSize: 12, 
-    fontWeight: '700',
-  },
-  badgeOnline: { 
-    backgroundColor: '#E8F5E9',
-  },
-  badgeConnecting: { 
-    backgroundColor: '#FFF8E1',
-  },
-  badgeOffline: { 
-    backgroundColor: '#FFEBEE',
-  },
-
-  // ==========================================
-  // 4. LIVE STREAM & MEDIA CONTENT
-  // ==========================================
+  cardTitle: { fontSize: 18, fontWeight: '700', color: '#1A1A1A' },
+  deviceSubtext: { fontSize: 12, color: '#8E8E93', marginTop: 2 },
+  statusBadge: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12 },
+  badgeDot: { width: 6, height: 6, borderRadius: 3, marginRight: 6 },
+  statusText: { fontSize: 12, fontWeight: '700' },
+  badgeOnline: { backgroundColor: '#E8F5E9' },
+  badgeConnecting: { backgroundColor: '#FFF8E1' },
+  badgeOffline: { backgroundColor: '#FFEBEE' },
   mediaWrapper: {
     position: 'relative',
     width: '100%',
@@ -355,11 +392,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     backgroundColor: '#000000',
   },
-  feedImage: { 
-    width: '100%', 
-    height: '100%', 
-    resizeMode: 'cover',
-  },
+  webViewStream: { width: '100%', height: '100%', backgroundColor: '#000000' },
   liveTag: {
     position: 'absolute',
     top: 12,
@@ -371,31 +404,9 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: 8,
   },
-  liveRedDot: { 
-    width: 6, 
-    height: 6, 
-    borderRadius: 3, 
-    backgroundColor: '#FF3B30', 
-    marginRight: 6,
-  },
-  liveTagText: { 
-    color: '#FFFFFF', 
-    fontSize: 10, 
-    fontWeight: '800', 
-    letterSpacing: 0.5,
-  },
-  expandIconBtn: { 
-    position: 'absolute', 
-    top: 12, 
-    right: 12, 
-    backgroundColor: 'rgba(0, 0, 0, 0.4)', 
-    padding: 8, 
-    borderRadius: 10,
-  },
-
-  // ==========================================
-  // 5. CONNECTING / OFFLINE PLACEHOLDERS
-  // ==========================================
+  liveRedDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#FF3B30', marginRight: 6 },
+  liveTagText: { color: '#FFFFFF', fontSize: 10, fontWeight: '800', letterSpacing: 0.5 },
+  expandIconBtn: { position: 'absolute', top: 12, right: 12, backgroundColor: 'rgba(0, 0, 0, 0.4)', padding: 8, borderRadius: 10 },
   statePlaceholderConnecting: {
     width: '100%',
     height: 190,
@@ -414,42 +425,31 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 24,
   },
-  stateTitle: { 
-    fontSize: 15, 
-    fontWeight: '700', 
-    color: '#2C2C2C', 
-    marginBottom: 6, 
-    textAlign: 'center',
+  stateTitle: { fontSize: 15, fontWeight: '700', color: '#2C2C2C', marginBottom: 6, textAlign: 'center' },
+  stateDescription: { fontSize: 12, color: '#7C7C80', textAlign: 'center', lineHeight: 18 },
+  retryBtn: { marginTop: 12, paddingHorizontal: 16, paddingVertical: 8, backgroundColor: '#E0536C', borderRadius: 12 },
+  retryBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
+  cardFooter: { flexDirection: 'row', alignItems: 'center', marginTop: 12 },
+  footerTimeText: { fontSize: 12, color: '#A0A0A0' },
+  modalContainer: { flex: 1, backgroundColor: '#000000' },
+  fullscreenWebView: { flex: 1, backgroundColor: '#000000' },
+  modalOverlayHeader: {
+    position: 'absolute',
+    top: 20,
+    left: 20,
+    right: 20,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
   },
-  stateDescription: { 
-    fontSize: 12, 
-    color: '#7C7C80', 
-    textAlign: 'center', 
-    lineHeight: 18,
-  },
-  retryBtn: {
-    marginTop: 12,
-    paddingHorizontal: 16,
+  modalTitleBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0, 0, 0, 0.6)',
+    paddingHorizontal: 12,
     paddingVertical: 8,
-    backgroundColor: '#E0536C',
     borderRadius: 12,
   },
-  retryBtnText: { 
-    color: '#FFFFFF', 
-    fontSize: 12, 
-    fontWeight: '700',
-  },
-
-  // ==========================================
-  // 6. CARD FOOTER
-  // ==========================================
-  cardFooter: { 
-    flexDirection: 'row', 
-    alignItems: 'center', 
-    marginTop: 12,
-  },
-  footerTimeText: { 
-    fontSize: 12, 
-    color: '#A0A0A0',
-  },
+  modalTitleText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
+  closeBtn: { backgroundColor: 'rgba(0, 0, 0, 0.6)', padding: 10, borderRadius: 20 },
 });
